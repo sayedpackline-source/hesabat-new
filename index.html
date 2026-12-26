@@ -646,7 +646,7 @@ function boot(){
   if(STORE&&STORE.keys&&STORE.data)return lockLogin();
   if(!cloudCfg())return lockSetup();
   lockLogin();rpc('cloud_status',{}).then(r=>{if(r&&r.ok&&!r.initialized&&!ME)lockSetup()}).catch(()=>{})}
-function enter(){document.body.classList.remove('locked');$('lock').innerHTML='';LAST=Date.now();page='dash';P={};hdr();render()}
+function enter(){document.body.classList.remove('locked');$('lock').innerHTML='';LAST=Date.now();page='dash';P={};hdr();render();try{payPop()}catch(e){console.error(e)}}
 async function lockNow(){try{log('تسجيل خروج');persist();await saveQ}catch(e){}location.reload()}
 ['mousemove','keydown','click','scroll'].forEach(ev=>document.addEventListener(ev,()=>{LAST=Date.now()},{passive:true}));
 setInterval(()=>{if(ME&&Date.now()-LAST>IDLE_MIN*60000){log('قفل تلقائي بعد '+IDLE_MIN+' دقيقة بدون استخدام');lockNow()}},30000);
@@ -866,6 +866,7 @@ function alerts(){
     if(a.group==='cust'&&a.inst&&a.inst.length){const s=instStatus(a,B);const od=s.list.filter(x=>x.st==='متأخر');if(od.length)out.push({lvl:'warn',acc:a.code,msg:`العميل ${a.code} - ${a.name}: ${od.length} قسط متأخر بإجمالي ${fmt(od.reduce((q,x)=>q+x.unpaid,0))}`})}
     if(a.group==='cust'&&!a.plot) out.push({lvl:'warn',msg:`حساب العميل ${a.code} - ${a.name} غير مربوط بقطعة`});
   });
+  payDue().forEach(({a,x})=>out.push({lvl:'warn',acc:a.code,msg:`${x.label} للبائع ${a.code} - ${a.name}: ${fmt(x.unpaid)} يوم ${payDMY(x.due)} (${payWhen(x.due)})`}));
   (S.certs||[]).filter(c=>c.draft&&c.sent&&!c.returned).forEach(c=>out.push({lvl:'warn',msg:`مستخلص مبدئي رقم ${c.seq} - ${accName(c.ctr)} (من ${c.by}) ${pmWait(c)?'مستني موافقة مدير المشروعات':'اتبعت للحسابات ومستني المراجعة والتأكيد'}`}));
   Object.entries(S.payroll||{}).forEach(([m,M])=>{if(M.sent&&!M.ent)out.push({lvl:'warn',msg:`كشف مرتبات شهر ${m} اتبعت من شئون العاملين (${M.sent.by}) ومستني مراجعة الحسابات وعمل قيد الاستحقاق`})});
   (S.advReq||[]).filter(q=>!q.cash).forEach(q=>out.push({lvl:'warn',msg:`طلب سلفة ${fmt(q.amount)} لـ ${(S.emps||[]).find(e=>e.id===q.emp)?.name||''} بتاريخ ${q.date} (من ${q.by}) مستني الصرف من الخزينة`}));
@@ -900,7 +901,7 @@ function hdr(){
   {const vis=PAGES.filter(([k])=>k==='crm'?crmOK():isSales()?(k==='avail'||k==='settings'):isLegal()?(k==='legal'||k==='avail'||k==='settings'):isHR()?(k==='pay'||k==='settings'):(!isEng()||k==='certs'||k==='settings')).map(x=>x[0]);let h='';for(const [g,ks] of NAV_GROUPS){const kk=ks.filter(k=>vis.includes(k));if(!kk.length)continue;h+=`<div class="grp">${g}</div>`;for(const k of kk){const t=PAGES.find(x=>x[0]===k)[1];h+=`<button class="${page===k?'on':''}" onclick="go('${k}')">${navIco(k)}<span>${t}</span>${k==='apv'&&apvN()?`<span class="badge" title="${can('approve')?'مستني الاعتماد':'مرتجع لك'}">${apvN()}</span>`:''}${k==='certs'&&pmWaitN()?`<span class="badge" title="مستخلصات مستنية موافقة مدير المشروعات">${pmWaitN()}</span>`:''}${k==='alerts'&&n?`<span class="badge">${n}</span>`:''}${k==='crm'&&crmLateN()?`<span class="badge" title="متابعات متأخرة أو مطلوبة النهارده">${crmLateN()}</span>`:''}${k==='legal'&&ctPend().length?`<span class="badge" title="عقود مستنية تتسجل في الحسابات">${ctPend().length}</span>`:''}</button>`}}$('nav').innerHTML=h;}
 }
 function go(p,params){page=p;P=params||{};hdr();render();window.scrollTo(0,0)}
-function render(){if(page==='crm'&&!crmOK())page=isSales()?'avail':'dash';const crmP=page==='crm';if(!crmP&&isSales()&&page!=='avail'&&page!=='settings')page=page==='plot'?'avail':'crm';if(!crmP&&isEng()&&page!=='certs'&&page!=='settings')page='certs';if(!crmP&&isHR()&&page!=='pay'&&page!=='settings')page='pay';if(!crmP&&isLegal()&&page!=='legal'&&page!=='settings'&&page!=='avail')page=page==='plot'?'avail':'legal';({dash:Dash,journal:Journal,treasury:Treasury,ledger:Ledger,tb:TB,fin:FinStatements,plots:Plots,plot:PlotView,inst:Inst,ctr:Contractors,store:Store,pay:Pay,legal:Legal,certs:Certs,avail:Avail,coa:COA,alerts:Alerts,apv:Apv,crm:Crm,settings:Settings,stg:StageRep})[page]();apBanner()}
+function render(){if(page==='crm'&&!crmOK())page=isSales()?'avail':'dash';const crmP=page==='crm';if(!crmP&&isSales()&&page!=='avail'&&page!=='settings')page=page==='plot'?'avail':'crm';if(!crmP&&isEng()&&page!=='certs'&&page!=='settings')page='certs';if(!crmP&&isHR()&&page!=='pay'&&page!=='settings')page='pay';if(!crmP&&isLegal()&&page!=='legal'&&page!=='settings'&&page!=='avail')page=page==='plot'?'avail':'legal';({dash:Dash,journal:Journal,treasury:Treasury,ledger:Ledger,tb:TB,fin:FinStatements,plots:Plots,plot:PlotView,inst:Inst,ctr:Contractors,store:Store,pay:Pay,legal:Legal,certs:Certs,avail:Avail,coa:COA,alerts:Alerts,apv:Apv,crm:Crm,settings:Settings,stg:StageRep})[page]();apBanner();payBanner()}
 /*patch42-crm*/
 // ===== العملاء المحتملين CRM (patch42-crm 2026-12-20) =====
 const CRM_ST=[['new','جديد','#3b4fc4'],['con','اتكلمنا معاه','#0369a1'],['vis','معاينة','#b45309'],['neg','تفاوض','#9d174d'],['res','حجز','#5b21b6'],['won','تم البيع','#15803d'],['lost','مقفول','#6b7280']];
@@ -1703,7 +1704,7 @@ function Inst(){
     <div class="kpi"><div class="t">أقساط متأخرة (مستحقة ولم تُسدد)</div><div class="v neg">${fmt(K.late)}</div></div>
     <div class="kpi"><div class="t">مستحق خلال ${f.days} يوم</div><div class="v">${fmt(K.soon)}</div></div>
     <div class="kpi"><div class="t">إجمالي المتبقي على العملاء</div><div class="v">${fmt(K.rem)}</div></div></div>
-  <div class="card noprint"><div class="row">
+  ${payCard()}<div class="card noprint"><div class="row">
    <label>العرض<select id="if">${[['late','المتأخر فقط'],['soon','المستحق قريباً'],['open','كل غير المسدد'],['all','كل الأقساط']].map(([k,t])=>`<option value="${k}" ${k===f.f?'selected':''}>${t}</option>`).join('')}</select></label>
    <label>القطعة<select id="ip"><option value="">الكل</option>${plots.map(p=>`<option value="${p.code}" ${p.code===f.plot?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
    <label>خلال (يوم)<input id="id" type="number" style="width:80px" value="${f.days}"></label>
@@ -1744,6 +1745,71 @@ function addInst(c){if(!can('edit'))return deny();const a=acc(c);const am=r2($('
 function genInst(c){if(!can('edit'))return deny();const a=acc(c);const n=+$('gn').value,am=r2($('ga').value),d=$('gd').value,m=+$('gm').value||1;if(!n||!am||!d)return toast('اكتب العدد والقيمة وأول تاريخ');
   a.inst=a.inst||[];const st=a.inst.length;for(let k=0;k<n;k++)a.inst.push({label:'قسط '+(st+k+1),amount:am,due:addMonths(d,k*m)});log(`توليد ${n} قسط × ${fmt(am)} للعميل ${c}`);save();render()}
 function delInst(c,i){if(!can('edit'))return deny();if(!confirm('حذف القسط؟'))return;const a=acc(c);const x=a.inst[i];a.inst.splice(i,1);log(`حذف قسط ${x.label} (${fmt(x.amount)} - ${x.due}) من العميل ${c}`);save();render()}
+
+/*patch50-landinst*/
+// ===== أقساط علينا للبائعين (أرض / موردين) ورسالة التنبيه (patch50-landinst 2026-12-26) =====
+// الجدول متسجل على حساب البائع نفسه: a.pinst=[{id,label,due,amount}]، a.pplot القطعة، a.pfrom بنحسب المدفوع من التاريخ ده.
+// المدفوع = كل المدين على حساب البائع من pfrom (حتى لو القيد لسه مستني الاعتماد)، وبيتوزع على الأقدم فالأقدم.
+let PAY_SEEN={},PK_I=[];
+function paySee(){return !!ME&&!isEng()&&!isHR()&&!isLegal()&&!isSales()}
+function payLead(){const n=S.settings.payDays;return n==null||n===''||!(+n>=0)?7:+n}
+function payLeadT(){const n=payLead();return n?'قبل كل ميعاد بـ '+payDays(n):'يوم الميعاد نفسه'}
+function payAccs(){return S.accounts.filter(a=>a.pinst&&a.pinst.length)}
+function payDMY(d){return String(d||'').split('-').reverse().join('-')}
+function payDiff(d){return Math.round((new Date(d)-new Date(today()))/864e5)}
+function payDays(n){return n===1?'يوم':n===2?'يومين':n<=10?n+' أيام':n+' يوم'}
+function payWhen(d){const n=payDiff(d);return n===0?'النهارده':n===1?'بكرة':n>0?'بعد '+payDays(n):'متأخر '+payDays(-n)}
+function payPlot(a){const p=S.plots.find(x=>x.code===a.pplot);return p?plotShort(p):''}
+function paySt(a){const from=a.pfrom||'';let paid=0;S.entries.forEach(e=>{if(from&&(e.date||'')<from)return;e.lines.forEach(l=>{if(l.acc===a.code)paid+=+l.dr||0})});paid=r2(paid);let rem=paid;const td=today(),lead=payLead();
+  const list=a.pinst.slice().sort((x,y)=>(x.due||'').localeCompare(y.due||'')).map(x=>{const am=+x.amount||0,p=Math.min(rem,am);rem=r2(rem-p);const un=r2(am-p),n=payDiff(x.due);
+    return {...x,paid:r2(p),unpaid:un,n,st:un<=0.009?'مسدد':x.due<td?'متأخر':n===0?'مستحق النهارده':n<=lead?'قرّب ميعاده':p>0?'مسدد جزئياً':'لم يستحق'}});
+  return {list,paid,total:r2(a.pinst.reduce((s,x)=>s+(+x.amount||0),0)),extra:rem}}
+function payDue(){const out=[];if(!S||!paySee())return out;const lead=payLead();payAccs().forEach(a=>paySt(a).list.forEach(x=>{if(x.unpaid>0.009&&x.n<=lead)out.push({a,x})}));return out.sort((p,q)=>p.x.due.localeCompare(q.x.due))}
+function paySig(o){return o.a.code+'|'+o.x.id+'|'+o.x.due+'|'+(o.x.n<0?'late':o.x.n===0?'today':'soon')}
+function payHushed(){try{const h=JSON.parse(localStorage.getItem(SKEY+'_payhush'));return h&&h.d===today()&&h.u===ME.u?h.s:[]}catch(e){return []}}
+function payPop(){if(!ME||!S||!DEK||$('modal').innerHTML.trim())return;const hs=payHushed();const L=payDue();if(!L.some(o=>!PAY_SEEN[paySig(o)]&&!hs.includes(paySig(o))))return;L.forEach(o=>PAY_SEEN[paySig(o)]=1);
+  const late=L.some(o=>o.x.n<0),tot=r2(L.reduce((s,o)=>s+o.x.unpaid,0));
+  $('modal').innerHTML=`<div class="modal"><div class="box" id="payBox" role="alertdialog" style="max-width:640px;border-top:6px solid ${late?'#b91c1c':'#c9a227'}"><h2>🔔 ${L.length===1?'فيه قسط لازم يتدفع':'فيه أقساط لازم تتدفع'}</h2>
+   ${L.map(({a,x})=>`<div class="alert ${x.n<=0?'bad':'warn'}" style="font-weight:400;line-height:1.9"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:16px"><b>${fmt(x.unpaid)} جنيه</b><b>${payDMY(x.due)} (${payWhen(x.due)})</b></div>
+    <div>${esc(x.label)} للبائع <b>${esc(a.name)}</b> (${a.code})${payPlot(a)?' · '+esc(payPlot(a)):''}</div>${x.paid>0?`<div class="hint">قيمة القسط ${fmt(x.amount)}، مدفوع منه ${fmt(x.paid)}</div>`:''}
+    ${can('edit')?`<button class="b" style="margin-top:6px" onclick="payPay('${a.code}','${esc(x.id)}')">💵 سجّل السداد (سند صرف)</button>`:''}</div>`).join('')}
+   ${L.length>1?`<div style="margin:4px 0 10px">الإجمالي: <b>${fmt(tot)}</b> جنيه</div>`:''}
+   <div class="hint">الرسالة بتظهر لما تفتح البرنامج لحد ما القسط يتسدد.</div>
+   <div class="row" style="margin-top:12px"><button class="b sec" onclick="closeM()">تمام</button><button class="b sec" onclick="payHush()">ماتظهرش تاني النهارده</button><button class="b sec" onclick="closeM();go('inst')">كل الأقساط</button></div></div></div>`}
+function payHush(){localStorage.setItem(SKEY+'_payhush',JSON.stringify({d:today(),u:ME.u,s:payDue().map(paySig)}));closeM()}
+setInterval(()=>{try{if(ME&&S&&!uiBusy())payPop()}catch(e){console.error(e)}},60000);
+function payBanner(){if(page!=='dash'||!paySee())return;const L=payDue();if(!L.length)return;const bad=L.some(o=>o.x.n<=0);
+  $('main').insertAdjacentHTML('afterbegin',`<div class="alert ${bad?'bad':'warn'} noprint" id="payBan">🔔 ${L.map(({a,x})=>`${esc(x.label)} للبائع ${esc(a.name)}: <b>${fmt(x.unpaid)}</b> يوم ${payDMY(x.due)} (${payWhen(x.due)})`).join('<br>🔔 ')} <button class="lnk" onclick="go('inst')">عرض</button></div>`)}
+function payPay(code,id){if(!can('edit'))return deny();const a=acc(code);if(!a||!a.pinst)return;const x=paySt(a).list.find(q=>q.id===id);if(!x||x.unpaid<=0.009)return toast('القسط ده مسدد');closeM();const pl=payPlot(a);
+  go('treasury',{tab:'book',d:today()});cashDlg(0,'1701',today(),{cr:x.unpaid,rcv:a.name,desc:`سداد ${x.label} (${payDMY(x.due)})${pl?' - '+pl:''}`,proj:(S.plots.find(p=>p.code===a.pplot)||{}).name||'',cls:'أقساط أرض',acc:code})}
+function payPill(s){return `<span class="pill ${s==='مسدد'?'ok':s==='متأخر'||s==='مستحق النهارده'?'bad':s==='قرّب ميعاده'||s==='مسدد جزئياً'?'warn':'gray'}">${s}</span>`}
+function payCard(){if(!paySee())return '';const E=can('edit'),A=payAccs(),B=balances();
+  let h=`<div class="card" id="payCard"><h2>أقساط علينا للبائعين (أرض / موردين)</h2><div class="row noprint" style="align-items:flex-end;margin-bottom:10px">${E?`<button class="b" onclick="payDlg()">+ جدول أقساط لبائع</button><label>التنبيه قبل الميعاد (يوم)<input id="pdays" type="number" min="0" max="90" style="width:90px" value="${payLead()}" onchange="paySetDays(this.value)"></label>`:''}<span class="hint">البرنامج بيطلّع رسالة أول ما تفتحه ${payLeadT()}، وتفضل تظهر لحد ما يتسدد.</span></div>`;
+  A.forEach(a=>{const s=paySt(a),un=r2(s.list.reduce((q,x)=>q+x.unpaid,0)),cr=r2(-bal(B[a.code]));
+    h+=`<div class="row" style="justify-content:space-between;margin:8px 0"><b>${a.code} - ${esc(a.name)}${payPlot(a)?' · '+esc(payPlot(a)):''}</b><span class="noprint"><button class="lnk" onclick="go('ledger',{acc:'${a.code}'})">كشف حساب</button>${E?` · <button class="lnk" onclick="payDlg('${a.code}')">تعديل الجدول</button>`:''}</span></div>
+    <div class="tw"><table><tr><th>القسط</th><th>تاريخ الاستحقاق</th><th class="n">القيمة</th><th class="n">المدفوع</th><th class="n">الباقي</th><th>الحالة</th><th class="noprint"></th></tr>${s.list.map(x=>`<tr><td>${esc(x.label)}</td><td>${payDMY(x.due)}</td><td class="n">${fmt(x.amount)}</td><td class="n">${fmt(x.paid,1)}</td><td class="n">${fmt(x.unpaid,1)}</td><td>${payPill(x.st)}${x.unpaid>0.009?` <span class="muted">${payWhen(x.due)}</span>`:''}</td><td class="noprint">${E&&x.unpaid>0.009?`<button class="lnk" onclick="payPay('${a.code}','${esc(x.id)}')">سداد</button>`:''}</td></tr>`).join('')}
+    <tr class="tot"><td colspan="2">الإجمالي</td><td class="n">${fmt(s.total)}</td><td class="n">${fmt(r2(s.total-un))}</td><td class="n">${fmt(un)}</td><td colspan="2"></td></tr></table></div>
+    ${Math.abs(cr-un)>0.009?`<div class="alert warn" style="margin-top:8px">الباقي في الجدول ${fmt(un)}، ورصيد البائع في الحسابات ${fmt(Math.abs(cr))}${cr<-0.009?' مدين':''}. راجع إن قيد شراء الأرض والدفعات متسجلين${apOnly()?' ومعتمدين':''}.</div>`:''}`});
+  if(!A.length)h+='<div class="muted">مفيش أقساط متسجلة علينا.</div>';return h+'</div>'}
+function paySetDays(v){if(!can('edit'))return deny();const n=Math.round(+v);if(v===''||!(n>=0&&n<=90)){toast('اكتب عدد أيام من 0 لـ 90');return render()}log(`تنبيه أقساط البائعين: من ${payLead()} إلى ${n} يوم قبل الميعاد`);S.settings.payDays=n;save();render()}
+function payId(){return 'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function payDlg(code){if(!can('edit'))return deny();const a=code?acc(code):null;PK_I=a&&a.pinst?a.pinst.map(x=>({...x})):[{id:payId(),label:'المقدم',due:today(),amount:''},{id:payId(),label:'القسط الأول',due:'',amount:''},{id:payId(),label:'القسط الثاني',due:'',amount:''}];
+  $('modal').innerHTML=`<div class="modal"><div class="box" style="max-width:720px"><h2>${a?'تعديل':'إضافة'} جدول أقساط لبائع</h2>
+   <div class="row"><label style="flex:1">حساب البائع<input id="pkA" list="accList" value="${a?esc(accLabel(a.code)):''}" ${a?'disabled':''} onchange="payFrom()"></label>
+   <label>القطعة<select id="pkP"><option value="">-</option>${S.plots.map(p=>`<option value="${p.code}" ${a&&a.pplot===p.code?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
+   <label>احسب المدفوع من تاريخ<input id="pkF" type="date" value="${a?a.pfrom||'':today()}"></label></div>
+   <div id="pkT" style="margin-top:12px"></div>${accOptions()}
+   <div class="hint" style="margin-top:8px">الجدول للمتابعة والتنبيه بس، ومابيعملش قيد. أي سند صرف على حساب البائع بيتخصم من أقدم قسط لوحده.</div>
+   <div class="row" style="margin-top:14px;justify-content:space-between"><div class="row"><button class="b" onclick="paySave(${a?`'${a.code}'`:''})">حفظ</button><button class="b sec" onclick="closeM()">إلغاء</button></div>${a?`<button class="b red" onclick="payDel('${a.code}')">حذف الجدول</button>`:''}</div></div></div>`;payDraw()}
+function payFrom(){const c=parseAcc($('pkA').value);if(!c)return;const d=S.entries.filter(e=>e.lines.some(l=>l.acc===c)).map(e=>e.date).filter(Boolean).sort()[0];$('pkF').value=d||today()}
+function payDraw(){$('pkT').innerHTML=`<table><tr><th>البيان</th><th>تاريخ الاستحقاق</th><th>المبلغ</th><th></th></tr>${PK_I.map((x,i)=>`<tr><td><input value="${esc(x.label)}" oninput="PK_I[${i}].label=this.value" style="width:150px"></td><td><input type="date" value="${esc(x.due)}" oninput="PK_I[${i}].due=this.value"></td><td><input class="num" type="number" step="0.01" value="${x.amount}" oninput="PK_I[${i}].amount=this.value;payTot()"></td><td><button class="lnk" onclick="PK_I.splice(${i},1);payDraw()">حذف</button></td></tr>`).join('')}<tr class="tot"><td colspan="2">الإجمالي</td><td id="pkS"></td><td></td></tr></table><button class="b sec" style="margin-top:8px" onclick="PK_I.push({id:payId(),label:'قسط '+(PK_I.length+1),due:'',amount:''});payDraw()">+ قسط</button>`;payTot()}
+function payTot(){$('pkS').textContent=fmt(PK_I.reduce((s,x)=>s+(+x.amount||0),0))}
+function paySave(code){if(!can('edit'))return deny();const c=code||parseAcc($('pkA').value);const a=c&&acc(c);if(!a)return toast('اختار حساب البائع');if(a.group!=='liab')return toast('لازم حساب من الموردين / الأرصدة الدائنة');if(kids(a.code).length)return toast('ده حساب رئيسي. اختار حساب البائع نفسه');
+  if(!code&&a.pinst&&a.pinst.length)return toast('البائع ده له جدول أقساط. عدّله من "تعديل الجدول"',5000);
+  const L=PK_I.filter(x=>x.due||+x.amount);if(!L.length)return toast('اكتب قسط واحد على الأقل');if(L.some(x=>!x.due||!(+x.amount>0)))return toast('كل قسط لازم له تاريخ ومبلغ');if(!$('pkF').value)return toast('اكتب تاريخ بداية حساب المدفوع');
+  a.pinst=L.map(x=>({id:x.id,label:String(x.label||'').trim()||'قسط',due:x.due,amount:r2(x.amount)}));a.pplot=$('pkP').value;a.pfrom=$('pkF').value;
+  log(`${code?'تعديل':'إضافة'} جدول أقساط البائع ${a.code} - ${a.name}: ${a.pinst.map(x=>x.label+' '+fmt(x.amount)+' يوم '+x.due).join('، ')}`);save();closeM();toast('اتحفظ. البرنامج هينبّهك '+payLeadT(),5000);go('inst')}
+function payDel(code){if(!can('edit'))return deny();const a=acc(code);if(!confirm('حذف جدول الأقساط؟ القيود والسندات مش هتتأثر.'))return;log(`حذف جدول أقساط البائع ${a.code} - ${a.name}: ${a.pinst.map(x=>x.label+' '+fmt(x.amount)+' يوم '+x.due).join('، ')}`);delete a.pinst;delete a.pplot;delete a.pfrom;save();closeM();go('inst')}
 
 // ---------- units inventory ----------
 function unitKey(n){n=String(n||'').replace(/ة/g,'ه');const m=n.match(/(شقه|روف)\s*(?:رقم\s*)?(\d+)/);return m?(m[1]+' '+m[2]):''}
