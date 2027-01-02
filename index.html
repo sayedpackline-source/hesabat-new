@@ -93,6 +93,7 @@ body.locked #lock{display:flex}
 .fs{max-width:900px;margin:auto}.fs table{font-size:14px}.fs td{border-bottom:1px solid #eef0f3;padding:6px 10px}.fs td.n{width:160px}
 .fs tr.h td{background:#eaf2f8;font-weight:700;color:#0b3d5c;border-bottom:2px solid #c9dbe8}.fs tr.sub td{font-weight:700;border-top:1px solid #9aa5b1}
 .fs tr.tot td{font-weight:800;font-size:15px;background:#f8fafc;border-top:2px solid #333;border-bottom:3px double #333}.fs td.ind{padding-right:28px}.fs .neg{color:#b42318}
+.fs tr.isd td{font-size:13px;color:#334155;padding-top:3px;padding-bottom:3px}.fs tr.isr td{font-size:12px;color:#64748b;padding-top:2px;padding-bottom:2px;border-bottom:0}
 .fs h3{text-align:center;margin:4px 0 2px}.fs table.ex{font-size:12.5px}.fs table.ex td,.fs table.ex th{padding:4px 6px;white-space:nowrap}.fs table.ex tr.tot td{font-size:13px}.fs .per{text-align:center;color:#555;margin-bottom:10px}
 @media print{header,nav,.noprint,button{display:none!important} main{padding:0} .card{border:0;padding:0} .tw{max-height:none;overflow:visible;border:0} .printhead{display:block;text-align:center;margin-bottom:10px} body{background:#fff}}
 /*patch42-crm*/
@@ -766,11 +767,12 @@ function parseAcc(v){v=String(v||'').trim();const c=v.split(' - ')[0].trim();ret
 // ===== اعتماد قبل الترحيل للميزان (patch40-approval 2026-12-20) =====
 let INCL_DRAFT=false;
 function apOnly(){return !!(S&&S.settings&&S.settings.apOnly)}
-function liveE(){return apOnly()&&!INCL_DRAFT?S.entries.filter(e=>e.approved):S.entries}
+let NO_CLOSE=false; // true: leave out year-closing entries (income statement, expense analysis)
+function liveE(){const L=apOnly()&&!INCL_DRAFT?S.entries.filter(e=>e.approved):S.entries;return NO_CLOSE?L.filter(e=>e.src!=='yclose'):L}
 function pendE(){return S.entries.filter(e=>!e.approved)}
 function eSig(e){return JSON.stringify([e.date||'',e.desc||'',(e.lines||[]).map(l=>[String(l.acc),+l.dr||0,+l.cr||0])])}
 function eRet(e){return !!(e&&!e.approved&&e.ret&&e.ret.sig===eSig(e))}
-function eKind(e){const d=e.desc||'';switch(e.src){case'cash':return d.startsWith('سند قبض')?'سند قبض':d.startsWith('سند صرف')?'سند صرف':'سند خزينة';case'inv':return d.startsWith('فاتورة')?'فاتورة مشتريات':'إذن مخزن';case'cert':return'مستخلص';case'payroll':return'مرتبات';case'hand':return'تسليم وحدة';case'close':return'إقفال قطعة';case'sale':return'بيع وحدة';default:return'قيد'}}
+function eKind(e){const d=e.desc||'';switch(e.src){case'cash':return d.startsWith('سند قبض')?'سند قبض':d.startsWith('سند صرف')?'سند صرف':'سند خزينة';case'inv':return d.startsWith('فاتورة')?'فاتورة مشتريات':'إذن مخزن';case'cert':return'مستخلص';case'payroll':return'مرتبات';case'hand':return'تسليم وحدة';case'close':return'إقفال قطعة';case'yclose':return'إقفال سنة';case'sale':return'بيع وحدة';default:return'قيد'}}
 const APV_G=[['الكل',k=>true],['سندات قبض وصرف',k=>k.startsWith('سند')],['فواتير وأذون مخزن',k=>k==='فاتورة مشتريات'||k==='إذن مخزن'],['مستخلصات',k=>k==='مستخلص'],['قيود ومرتبات وغيرها',k=>!k.startsWith('سند')&&k!=='فاتورة مشتريات'&&k!=='إذن مخزن'&&k!=='مستخلص']];
 function myRet(){return ME?pendE().filter(e=>eRet(e)&&e.by===ME.u):[]}
 function apvN(){return can('approve')?pendE().length:can('edit')?myRet().length:0}
@@ -867,6 +869,7 @@ function alerts(){
     if(a.group==='cust'&&a.inst&&a.inst.length){const s=instStatus(a,B);const od=s.list.filter(x=>x.st==='متأخر');if(od.length)out.push({lvl:'warn',acc:a.code,msg:`العميل ${a.code} - ${a.name}: ${od.length} قسط متأخر بإجمالي ${fmt(od.reduce((q,x)=>q+x.unpaid,0))}`})}
     if(a.group==='cust'&&!a.plot) out.push({lvl:'warn',msg:`حساب العميل ${a.code} - ${a.name} غير مربوط بقطعة`});
   });
+  ycDrift().forEach(x=>out.push({lvl:'bad',msg:`سنة ${x.e.year} مقفولة بس دخل عليها قيد بعد الإقفال. ألغِ إقفال السنة واقفلها تاني من القوائم المالية`}));
   payDue().forEach(({a,x})=>out.push({lvl:'warn',acc:a.code,msg:`${x.label} للبائع ${a.code} - ${a.name}: ${fmt(x.unpaid)} يوم ${payDMY(x.due)} (${payWhen(x.due)})`}));
   (S.certs||[]).filter(c=>c.draft&&c.sent&&!c.returned).forEach(c=>out.push({lvl:'warn',msg:`مستخلص مبدئي رقم ${c.seq} - ${accName(c.ctr)} (من ${c.by}) ${pmWait(c)?'مستني موافقة مدير المشروعات':'اتبعت للحسابات ومستني المراجعة والتأكيد'}`}));
   Object.entries(S.payroll||{}).forEach(([m,M])=>{if(M.sent&&!M.ent)out.push({lvl:'warn',msg:`كشف مرتبات شهر ${m} اتبعت من شئون العاملين (${M.sent.by}) ومستني مراجعة الحسابات وعمل قيد الاستحقاق`})});
@@ -1430,7 +1433,7 @@ function editEntry(no){if(no==null&&!can('edit'))return deny();
   ED=e?JSON.parse(JSON.stringify(e)):{no:nextNo,date:today(),desc:'',lines:[{acc:'',dr:'',cr:'',note:''},{acc:'',dr:'',cr:'',note:''}],approved:false};
   ED._orig=e?e.no:null;
   const locked=e&&(e.approved||(S.settings.lockDate&&e.date<=S.settings.lockDate));
-  const fromCash=e&&(e.src==='cash'||e.src==='inv'||e.src==='cert'||e.src==='hand'||e.src==='close');ED._ro=locked||!can('edit')||fromCash;ED._lockedReason=locked?'':fromCash?(e.src==='cash'?'cash':e.src):'ro';
+  const fromCash=e&&(e.src==='cash'||e.src==='inv'||e.src==='cert'||e.src==='hand'||e.src==='close'||e.src==='yclose');ED._ro=locked||!can('edit')||fromCash;ED._lockedReason=locked?'':fromCash?(e.src==='cash'?'cash':e.src):'ro';
   drawEditor();
 }
 function drawEditor(){
@@ -1466,8 +1469,8 @@ function drawEditor(){
    <div class="row">
     ${!ro?'<button class="b" id="esave" onclick="saveEntry(false)">حفظ</button>'+(can('approve')?'<button class="b sec" id="esave2" onclick="saveEntry(true)">حفظ واعتماد</button>':''):''}
     ${ro&&!ED.approved&&ED._orig!=null&&can('approve')?'<button class="b" onclick="approveOne()">اعتماد القيد</button>':''}
-    ${ED.approved&&can('approve')?'<button class="b sec" onclick="unapprove()">إلغاء الاعتماد</button>':''}
-    ${ED._orig!=null&&!ED.approved&&ED.src!=='cash'&&can('edit')&&can('delete')&&(ED.lines||[]).some(l=>l.acc==='1701'||l.acc==='1702')?`<button class="b" onclick="entryToVouchers(${ED._orig})">تحويل لسند خزينة</button>`:''}${ED._orig!=null&&ED._ro?dateBtn('ent',ED._orig):''}${ED._orig!=null?'<button class="b sec" onclick="reverseEntry()">قيد عكسي</button><button class="b sec" onclick="printVoucher()">طباعة سند القيد</button>':''}
+    ${ED.approved&&can('approve')&&!ycIn(ED.date)?'<button class="b sec" onclick="unapprove()">إلغاء الاعتماد</button>':''}
+    ${ED._orig!=null&&!ED.approved&&ED.src!=='cash'&&can('edit')&&can('delete')&&(ED.lines||[]).some(l=>l.acc==='1701'||l.acc==='1702')?`<button class="b" onclick="entryToVouchers(${ED._orig})">تحويل لسند خزينة</button>`:''}${ED._orig!=null&&ED._ro?dateBtn('ent',ED._orig):''}${ED._orig!=null?(ED.src==='yclose'?'':'<button class="b sec" onclick="reverseEntry()">قيد عكسي</button>')+'<button class="b sec" onclick="printVoucher()">طباعة سند القيد</button>':''}
     <button class="b sec" onclick="closeM()">إغلاق</button>
    </div>
    ${ED._orig!=null&&!ro&&can('delete')?'<button class="b red" onclick="deleteEntry()">حذف القيد</button>':''}
@@ -1512,7 +1515,7 @@ function saveEntry(approve){if(!can('edit'))return deny();if(approve&&!can('appr
 function alertBox(m){toast(m);const el=$('ediff');if(el){el.textContent=m;el.style.background='var(--badbg)';el.style.color='var(--bad)'}}
 function deleteEntry(){if(!can('delete'))return deny();if(!confirm('حذف القيد '+ED._orig+'؟ الحذف بيتسجّل في سجل التعديلات.'))return;const e=S.entries.find(x=>x.no===ED._orig);
   log(`حذف القيد ${ED._orig} (${e.date} - ${e.desc||''} - ${fmt(sumE(e)[0])})`);S.entries=S.entries.filter(x=>x.no!==ED._orig);save();closeM();toast('تم الحذف');render()}
-function unapprove(){if(!can('approve'))return deny();if(!confirm('إلغاء اعتماد القيد؟'))return;const e=S.entries.find(x=>x.no===ED._orig);e.approved=false;log(`إلغاء اعتماد القيد ${e.no}`);save();editEntry(e.no)}
+function unapprove(){if(!can('approve'))return deny();if(ycIn((S.entries.find(x=>x.no===ED._orig)||{}).date))return ycDeny();if(!confirm('إلغاء اعتماد القيد؟'))return;const e=S.entries.find(x=>x.no===ED._orig);e.approved=false;log(`إلغاء اعتماد القيد ${e.no}`);save();editEntry(e.no)}
 function reverseEntry(){if(!can('edit'))return deny();const e=S.entries.find(x=>x.no===ED._orig);const nextNo=Math.max(0,...S.entries.map(x=>x.no))+1;
   ED={no:nextNo,date:today(),desc:'قيد عكسي للقيد رقم '+e.no,lines:e.lines.map(l=>({acc:l.acc,dr:l.cr||'',cr:l.dr||'',note:l.note})),approved:false,_orig:null,_ro:false};drawEditor()}
 function approveOne(){if(!can('approve'))return deny();const e=S.entries.find(x=>x.no===ED._orig);const[d,c]=sumE(e);if(Math.abs(d-c)>0.009)return toast('القيد غير متوازن');e.approved=true;e.apBy=ME.u;e.apAt=now();delete e.ret;log(`اعتماد القيد ${e.no}`);save();closeM();toast('تم اعتماد القيد '+e.no);render()}
@@ -1531,10 +1534,10 @@ function Ledger(){
    <label>الحساب<input id="lacc" list="accList" style="width:340px" value="${f.acc?esc(accLabel(f.acc)):''}"></label>
    <label>من<input type="date" id="lfrom" value="${f.from}"></label><label>إلى<input type="date" id="lto" value="${f.to}"></label>
    <button class="b" onclick="go('ledger',{acc:parseAcc($('lacc').value)||'',from:$('lfrom').value,to:$('lto').value})">عرض</button>
-   ${f.acc?`<button class="b sec" onclick="window.print()">طباعة</button><button class="b sec" onclick="exportLedger('${f.acc}','${f.from}','${f.to}')">تصدير إكسيل</button>`:''}
+   ${f.acc?`<button class="b sec" onclick="window.print()">طباعة</button><button class="b sec" onclick="exportLedger('${f.acc}','${f.from}','${f.to}',${f.nc?1:0})">تصدير إكسيل</button>`:''}
   </div>${accOptions()}</div>`;
   if(f.acc){
-    const a=acc(f.acc);const rows=ledgerRows(f.acc,f.from,f.to);
+    const a=acc(f.acc);const yc=(a.group==='rev'||a.group==='exp')&&ycE().some(e=>(!f.to||e.date<=f.to)&&(!f.from||e.date>=f.from)&&e.lines.some(l=>l.acc===f.acc));const rows=f.nc?noClose(()=>ledgerRows(f.acc,f.from,f.to)):ledgerRows(f.acc,f.from,f.to);if(yc)html+=`<div class="alert warn noprint">${f.nc?'قيد إقفال السنة مش ظاهر هنا، فالرصيد هو رصيد الحساب قبل الإقفال.':'الحساب ده اتصفّر بقيد إقفال السنة.'} <button class="lnk" onclick="go('ledger',{...P,nc:${f.nc?0:1}})">${f.nc?'إظهار قيد الإقفال':'عرض الحساب قبل الإقفال'}</button></div>`;
     html+=`<div class="card">${ph('كشف حساب: '+esc(accLabel(f.acc))+(f.from||f.to?` من ${f.from||'البداية'} إلى ${f.to||'الآن'}`:''))}
      <h2>كشف حساب: ${esc(accLabel(f.acc))} <span class="muted" style="font-size:12px">${GROUPS[a.group]||''}</span></h2>
      <div class="tw"><table><tr><th>التاريخ</th><th>رقم القيد</th><th>البيان</th><th>الحساب المقابل</th><th class="n">مدين</th><th class="n">دائن</th><th class="n">الرصيد</th></tr>`;
@@ -1559,18 +1562,18 @@ function ledgerRows(code,from,to){
 // ---------- trial balance ----------
 function TB(){
   const f=Object.assign({from:'',to:'',zero:false,grp:true},P);
-  INCL_DRAFT=!!(apOnly()&&f.dr);const B=balances(f.from,f.to);INCL_DRAFT=false;
+  INCL_DRAFT=!!(apOnly()&&f.dr);const B=f.nc?noClose(()=>balances(f.from,f.to)):balances(f.from,f.to);INCL_DRAFT=false;
   let html=`<div class="card noprint"><div class="row">
    <label>من<input type="date" id="tfrom" value="${f.from}"></label><label>إلى<input type="date" id="tto" value="${f.to}"></label>
    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="tzero" ${f.zero?'checked':''}> إظهار الحسابات الصفرية</label>
-   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="tgrp" ${f.grp?'checked':''}> ${coaOn()?'تجميع حسب شجرة الحسابات':'تجميع حسب المجموعة'}</label>${apOnly()?`<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="tdr" ${f.dr?'checked':''}> شامل غير المعتمد (معاينة بس)</label>`:''}
-   <button class="b" onclick="go('tb',{from:$('tfrom').value,to:$('tto').value,zero:$('tzero').checked,grp:$('tgrp').checked,dr:!!($('tdr')&&$('tdr').checked)})">عرض</button>
-   <button class="b sec" onclick="window.print()">طباعة</button><button class="b sec" onclick="exportTB('${f.from}','${f.to}')">تصدير إكسيل</button></div></div>`;
+   <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="tgrp" ${f.grp?'checked':''}> ${coaOn()?'تجميع حسب شجرة الحسابات':'تجميع حسب المجموعة'}</label>${apOnly()?`<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="tdr" ${f.dr?'checked':''}> شامل غير المعتمد (معاينة بس)</label>`:''}${ycLast()?`<label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="tnc" ${f.nc?'checked':''}> قبل قيد إقفال السنة</label>`:''}
+   <button class="b" onclick="go('tb',{from:$('tfrom').value,to:$('tto').value,zero:$('tzero').checked,grp:$('tgrp').checked,dr:!!($('tdr')&&$('tdr').checked),nc:$('tnc')&&$('tnc').checked?1:0})">عرض</button>
+   <button class="b sec" onclick="window.print()">طباعة</button><button class="b sec" onclick="exportTB('${f.from}','${f.to}',${f.nc?1:0})">تصدير إكسيل</button></div></div>`;
   const T=[0,0,0,0,0,0];
   let body='';
   const accs=S.accounts.slice().sort((a,b)=>accCmp(a,b));
   const rowOf=a=>{const b=B[a.code];const o=r2(b.od-b.oc),c=bal(b);return [o>0?o:0,o<0?-o:0,r2(b.dr),r2(b.cr),c>0?c:0,c<0?-c:0]};
-  const line=(a,v)=>`<tr class="click" onclick="go('ledger',{acc:'${a.code}',from:'${f.from}',to:'${f.to}'})"><td>${a.code}</td><td${a.parent?' style="padding-right:26px;color:#475569"':''}>${a.parent?'↳ ':''}${esc(a.name)}</td>${v.map(x=>`<td class="n">${fmt(x,1)}</td>`).join('')}</tr>`;
+  const line=(a,v)=>`<tr class="click" onclick="go('ledger',{acc:'${a.code}',from:'${f.from}',to:'${f.to}',nc:${f.nc?1:0}})"><td>${a.code}</td><td${a.parent?' style="padding-right:26px;color:#475569"':''}>${a.parent?'↳ ':''}${esc(a.name)}</td>${v.map(x=>`<td class="n">${fmt(x,1)}</td>`).join('')}</tr>`;
   const TREE=coaOn()&&f.grp;let L1=null,T1=[0,0,0,0,0,0];const L1end=()=>{if(L1!=null)body+=`<tr class="tot" style="background:#fbf6e6"><td>${L1}</td><td>إجمالي ${esc(COA_HDR[L1]||'')}</td>${T1.map(x=>`<td class="n">${fmt(x,1)}</td>`).join('')}</tr>`};
   (TREE?[...new Set(accs.map(a=>String(a.code).slice(0,2)))].sort():f.grp?GORDER:[null]).forEach(g=>{
     if(TREE&&g[0]!==L1){const has=accs.some(a=>String(a.code)[0]===g[0]&&(f.zero||rowOf(a).some(x=>x)));if(has){L1end();L1=g[0];T1=[0,0,0,0,0,0];body+=`<tr class="grp" style="background:#c9a227;color:#16213a"><td>${L1}</td><td colspan="7">${esc(COA_HDR[L1]||'')}</td></tr>`}}
@@ -1582,7 +1585,7 @@ function TB(){
     if(g) body+=`<tr><td></td><td class="muted">إجمالي ${esc(TREE?(COA_HDR[g]||g):GROUPS[g])}</td>${G.map(x=>`<td class="n muted">${fmt(x,1)}</td>`).join('')}</tr>`;
   });if(TREE)L1end();
   const ok=Math.abs(T[4]-T[5])<0.01&&Math.abs(T[2]-T[3])<0.01;
-  html+=`<div class="card">${ph('ميزان المراجعة'+(f.from||f.to?` من ${f.from||'البداية'} إلى ${f.to||'الآن'}`:''))}
+  html+=`<div class="card">${ph('ميزان المراجعة'+(f.nc?' (قبل قيد إقفال السنة)':'')+(f.from||f.to?` من ${f.from||'البداية'} إلى ${f.to||'الآن'}`:''))}
    <div class="alert ${ok?'ok':'bad'} noprint">${ok?'الميزان متوازن ✓':'الميزان غير متوازن: فرق الحركة '+fmt(T[2]-T[3])+' وفرق الأرصدة '+fmt(T[4]-T[5])+'. راجع صفحة التنبيهات.'}</div>
    <div class="tw"><table><tr><th rowspan="2">رقم</th><th rowspan="2">اسم الحساب</th><th colspan="2" style="text-align:center">رصيد أول المدة</th><th colspan="2" style="text-align:center">حركة الفترة</th><th colspan="2" style="text-align:center">رصيد آخر المدة</th></tr>
    <tr><th class="n">مدين</th><th class="n">دائن</th><th class="n">مدين</th><th class="n">دائن</th><th class="n">مدين</th><th class="n">دائن</th></tr>${body}
@@ -2543,8 +2546,14 @@ function certDlg(id){const c0=id?certs().find(x=>x.id===id):null;if(id&&!c0)retu
   const e=c0&&c0.ent?S.entries.find(x=>x.no===c0.ent):null;const ser=c0?certSeries(c0):[];
   if(CT.photo){CT._img=CT.photo;CT._photoNew=1;delete CT.photo}else if(CT.photoId){const pid=CT.photoId;blobGet(pid).then(d=>{if(CT&&CT.photoId===pid){CT._img=d||'';if(!d)toast('الصورة مش متاحة دلوقتي (محتاجة نت)');if($('kct'))drawCert()}}).catch(()=>{})}
   CT._last=!c0||ser[ser.length-1].id===c0.id;CT._ro=!canCert()||(!can('edit')&&c0&&(!c0.draft||c0.sent))||(can('edit')&&pmGate(c0))||(e&&e.approved&&!can('admin'))||!CT._last||(S.settings.lockDate&&CT.date<=S.settings.lockDate);CT._ent=e;if(c0&&c0.draft&&CT.prevAuto&&!CT._ro)CT.prevPaid=prevPaidAuto(CT);drawCert()}
+/*patch54-engprev*/
+// السابق للمهندس عرض بس: الكمية بتيجي من المستخلص اللي قبله، والدفعات من الخزينة. اللي بيكتبه بالإيد الحسابات بس
+function engPrevBad(c){const o=c.id?certs().find(x=>x.id===c.id):null;if(c.lines.some(l=>!String(l.name||'').trim()&&+l.prev))return 'البند ده عليه كمية سابقة، فمينفعش اسمه يتمسح';
+  const V=[0];certSeries(c).forEach(x=>{if(x.id!==c.id)certCalc(x).L.forEach(l=>V.push(l.T))});if(o)o.lines.forEach(l=>V.push(+l.prev||0));
+  if(c.lines.some(l=>!V.some(v=>Math.abs(v-(+l.prev||0))<0.0001)))return 'الكمية السابقة بتتكتب من الحسابات بس';
+  if(!c.prevAuto){if(o&&!o.prevAuto)c.prevPaid=o.prevPaid;else c.prevAuto=true}return ''}
 function certPull(){const c=CT;if(c.id||!c.ctr||!c.plot||!c.title)return;const ser=certSeries(c);const last=ser[ser.length-1];if(last&&last.final){toast('الشغل ده اتقفل بمستخلص ختامي رقم '+last.seq+'. اختار عنوان مستخلص تاني لو فيه شغل جديد');c.title='';return}
-  if(last){const k=certCalc(last);c.seq=last.seq+1;c.work=c.work||last.work;c.stage=c.stage||last.stage||'';c.lines=k.L.map(l=>({name:l.name,unit:l.unit,price:l.price,...(l.cq?{cq:l.cq}:{}),prev:l.T,cur:'',pct:l.pct}));c.ded=(last.ded||[]).filter(d=>d.kind==='ret').map(d=>({...d}))}else{c.seq=1}
+  if(last){const k=certCalc(last);c.seq=last.seq+1;c.work=c.work||last.work;c.stage=c.stage||last.stage||'';c.lines=k.L.map(l=>({name:l.name,unit:l.unit,price:l.price,...(l.cq?{cq:l.cq}:{}),prev:l.T,cur:'',pct:l.pct}));c.ded=(last.ded||[]).filter(d=>d.kind==='ret').map(d=>({...d}))}else{c.seq=1;if(!can('edit'))c.lines.forEach(l=>l.prev=0)}
   c.prevAuto=true;c.prevPaid=prevPaidAuto(c)}
 function drawCert(){const c=CT,ro=c._ro,dis=ro?'disabled':'',e=c._ent;const k=certCalc(c);const RV=certReview(c);
   const plots=S.plots.map(p=>`<option value="${p.code}" ${p.code===c.plot?'selected':''}>${esc(p.name)}</option>`).join('');
@@ -2560,7 +2569,7 @@ function drawCert(){const c=CT,ro=c._ro,dis=ro?'disabled':'',e=c._ent;const k=ce
    ${c.returned&&c.draft?`<div class="alert bad">${c.returned.pm?'مدير المشروعات':'المحاسب'} ${esc(uName(c.returned.by))} رجّع المستخلص (${esc(c.returned.at)}): <b>${esc(c.returned.msg)}</b></div>`:''}
    ${RV.W.length?`<div class="alert warn" style="margin-top:8px"><b>مراجعة أوتوماتيك (${RV.W.length}):</b><ul style="margin:4px 0">${RV.W.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></div>`:RV.pc&&c.draft?'<div class="alert ok" style="margin-top:8px">مفيش اختلافات عن المستخلص اللي قبله غير الكميات الحالية ✓</div>':''}
    <div class="tw" style="margin-top:10px"><table><tr><th>م</th><th>البند</th><th>الوحدة</th><th>السعر</th><th>كمية التعاقد</th><th>الكمية السابقة</th><th>الكمية الحالية</th><th>إجمالي الكمية</th><th>نسبة الصرف %</th><th class="n">إجمالي قيمة الأعمال</th><th></th></tr>
-   ${k.L.map((l,i)=>{const f=RV.F[i]||{};const hl=(on,t)=>on?` style="background:#fde68a" title="${esc(t)}"`:'';return `<tr${f.newItem?' style="background:#dbeafe" title="بند جديد"':''}><td>${i+1}${f.newItem?' 🆕':''}</td><td>${inp(i,'name',260)}</td><td>${inp(i,'unit',55)}</td><td${hl(f.priceOld!=null,'السعر اللي قبله '+f.priceOld)}>${inp(i,'price',80,1)}${f.priceOld!=null?`<div class="hint">كان ${fmt(f.priceOld)}</div>`:''}</td><td>${inp(i,'cq',70,1)}</td><td${hl(f.prevChg,'مش مطابقة للمستخلص اللي قبله')}>${(+l.prev&&c.seq>1&&!ro)?fmt(l.prev,1):inp(i,'prev',70,1)}</td><td${hl(f.big,'كمية كبيرة')}>${inp(i,'cur',70,1)}</td><td class="n"${hl(f.over,'أكبر من كمية التعاقد')}>${fmt(l.T,1)}</td><td${hl(f.pctOld!=null,'النسبة اللي قبلها '+f.pctOld+'%')}>${inp(i,'pct',55,1)}${f.pctOld!=null?`<div class="hint">كانت ${f.pctOld}%</div>`:''}</td><td class="n">${fmt(l.V)}</td><td>${ro||+l.prev?'':`<button class="lnk" onclick="CT.lines.splice(${i},1);drawCert()">✕</button>`}</td></tr>`}).join('')}
+   ${k.L.map((l,i)=>{const f=RV.F[i]||{};const hl=(on,t)=>on?` style="background:#fde68a" title="${esc(t)}"`:'';return `<tr${f.newItem?' style="background:#dbeafe" title="بند جديد"':''}><td>${i+1}${f.newItem?' 🆕':''}</td><td>${inp(i,'name',260)}</td><td>${inp(i,'unit',55)}</td><td${hl(f.priceOld!=null,'السعر اللي قبله '+f.priceOld)}>${inp(i,'price',80,1)}${f.priceOld!=null?`<div class="hint">كان ${fmt(f.priceOld)}</div>`:''}</td><td>${inp(i,'cq',70,1)}</td><td${hl(f.prevChg,'مش مطابقة للمستخلص اللي قبله')}>${(!ro&&(!can('edit')||(+l.prev&&c.seq>1)))?fmt(+l.prev||0,1):inp(i,'prev',70,1)}</td><td${hl(f.big,'كمية كبيرة')}>${inp(i,'cur',70,1)}</td><td class="n"${hl(f.over,'أكبر من كمية التعاقد')}>${fmt(l.T,1)}</td><td${hl(f.pctOld!=null,'النسبة اللي قبلها '+f.pctOld+'%')}>${inp(i,'pct',55,1)}${f.pctOld!=null?`<div class="hint">كانت ${f.pctOld}%</div>`:''}</td><td class="n">${fmt(l.V)}</td><td>${ro||+l.prev?'':`<button class="lnk" onclick="CT.lines.splice(${i},1);drawCert()">✕</button>`}</td></tr>`}).join('')}
    <tr class="tot"><td colspan="9">المبلغ المستحق (تراكمي)</td><td class="n">${fmt(k.due)}</td><td></td></tr></table></div>
    ${ro?'':`<button class="b sec" style="margin-top:6px" onclick="CT.lines.push({name:'',unit:'',price:'',prev:0,cur:'',pct:100});drawCert()">+ بند</button>`}
    <div class="alert ${c.final?'ok':''}" style="margin-top:10px"><label style="display:flex;flex-direction:row;gap:8px;align-items:center"><input type="checkbox" ${c.final?'checked':''} onchange="certFinal(this.checked)" ${dis}> <b>مستخلص ختامي</b> (المقاول خلّص الشغل): كل البنود بتتحسب 100% والتأمين المحتجز بيتصرف، ومفيش مستخلصات بعده على نفس الشغل</label></div>
@@ -2571,7 +2580,7 @@ function drawCert(){const c=CT,ro=c._ro,dis=ro?'disabled':'',e=c._ent;const k=ce
    <datalist id="dlAcc2">${S.accounts.filter(a=>!kids(a.code).length).map(a=>`<option value="${esc(accLabel(a.code))}">`).join('')}</datalist>
    ${ro?'':`<button class="b sec" style="margin-top:6px" onclick="CT.ded.push({label:'تأمين',kind:'ret',mode:'pct',val:5});drawCert()">+ تأمين</button> <button class="b sec" onclick="CT.ded.push({label:'',kind:'one',mode:'amt',val:''});drawCert()">+ خصم</button>`}
    <table style="margin-top:12px;max-width:520px"><tr><td>المبلغ المستحق</td><td class="n">${fmt(k.due)}</td></tr>
-    <tr><td>دفعات سابقة ${ro?'':`<label style="display:inline-flex;flex-direction:row;gap:4px;font-size:12px"><input type="checkbox" ${c.prevAuto?'checked':''} onchange="CT.prevAuto=this.checked;if(this.checked)CT.prevPaid=prevPaidAuto(CT);drawCert()"> المصروف فعلاً من الخزينة</label>`}</td><td class="n">${c.prevAuto||ro?fmt(k.prev):`<input type="number" class="num" value="${c.prevPaid}" onchange="CT.prevPaid=this.value;drawCert()">`}</td></tr>
+    <tr><td>دفعات سابقة ${ro||!can('edit')?'':`<label style="display:inline-flex;flex-direction:row;gap:4px;font-size:12px"><input type="checkbox" ${c.prevAuto?'checked':''} onchange="CT.prevAuto=this.checked;if(this.checked)CT.prevPaid=prevPaidAuto(CT);drawCert()"> المصروف فعلاً من الخزينة</label>`}</td><td class="n">${c.prevAuto||ro||!can('edit')?fmt(k.prev):`<input type="number" class="num" value="${c.prevPaid}" onchange="CT.prevPaid=this.value;drawCert()">`}</td></tr>
     ${k.ret?`<tr><td>تأمين / محتجز</td><td class="n">${fmt(k.ret)}</td></tr>`:''}<tr><td><b>رصيد المقاول</b></td><td class="n"><b>${fmt(k.bal)}</b></td></tr>
     ${k.D.filter(d=>d.kind!=='ret').map(d=>`<tr><td>خصم ${esc(d.label||'')}</td><td class="n">${fmt(d.amt)}</td></tr>`).join('')}<tr class="tot"><td>المطلوب صرفه</td><td class="n">${fmt(k.net)}</td></tr>
     <tr><td class="hint">قيمة الشغل الجديد في المستخلص ده (100%) = تكلفة على القطعة</td><td class="n">${fmt(k.G)}</td></tr></table>${certPayBox(c,k)}
@@ -2611,6 +2620,7 @@ function certReturn(){const c=certs().find(x=>x.id===CT.id);if(!c||!c.draft)retu
 function certFinal(on){CT.final=on;if(on){CT._pct=CT.lines.map(l=>l.pct);CT.lines.forEach(l=>l.pct=100);CT._ret=(CT.ded||[]).filter(d=>d.kind==='ret');CT.ded=(CT.ded||[]).filter(d=>d.kind!=='ret')}else{if(CT._pct)CT.lines.forEach((l,i)=>l.pct=CT._pct[i]??l.pct);if(CT._ret)CT.ded=[...CT._ret,...CT.ded]}drawCert()}
 function saveCert(pr,send){if(!canCert())return deny();{const o=CT.id&&certs().find(x=>x.id===CT.id);if(can('edit')&&pmGate(o))return toast('المستخلص لسه مستني موافقة مدير المشروعات')}if(CT._photoNew===1&&CT._img){toast('بيحفظ الصورة...');blobPut(CT._img).then(id=>{CT.photoId=id;CT._photoNew=2;saveCert(pr,send)}).catch(e=>toast('مقدرتش أحفظ الصورة: '+(e&&e.message||e)));return}const eng=!can('edit');const c=CT;if(!c.ctr||!acc(c.ctr))return toast('اختار المقاول من القائمة');if(!c.plot)return toast('اختار القطعة');if(!c.title)return toast('اكتب عنوان المستخلص');if(!String(c.stage||'').trim())return toast('اختار الدور ونوع الشغل');if(!c.date)return toast('اكتب التاريخ');
   if(S.settings.lockDate&&c.date<=S.settings.lockDate)return toast('التاريخ داخل فترة مقفولة');
+  if(eng){const m=engPrevBad(c);if(m)return toast(m,5000)}
   c.lines=c.lines.filter(l=>String(l.name||'').trim());if(!c.lines.length)return toast('اكتب بند واحد على الأقل');for(const l of c.lines){if(!(+l.price>0))return toast('اكتب سعر البند: '+l.name);l.price=+l.price;l.prev=+l.prev||0;l.cur=+l.cur||0;l.pct=l.pct===''?100:+l.pct;l.name=l.name.trim();if(+l.cq>0)l.cq=+l.cq;else delete l.cq}
   if(certSeries(c).some(x=>x.id!==c.id&&x.seq===+c.seq))return toast('رقم المستخلص ده متسجل قبل كده للمقاول على نفس القطعة');c.seq=+c.seq;c.ded=(c.ded||[]).filter(d=>+d.val);if(c.prevAuto&&(!c.id||c.draft))c.prevPaid=prevPaidAuto(c);c.prevPaid=+c.prevPaid||0;
   const k=certCalc(c);if(k.net<0&&!confirm('المطلوب صرفه بالسالب ('+fmt(k.net)+'): المقاول واخد أكتر من المستحق بعد الخصومات. تكمل الحفظ؟'))return;const pn=(S.plots.find(p=>p.code===c.plot)||{name:c.plot}).name;const cn=accName(c.ctr);const lines=[];
@@ -2893,6 +2903,7 @@ function saveAcc(code){if(!can('coa'))return deny();
   const c=code||$('ac').value.trim(),n=$('an').value.trim();if(!c||!n)return toast('اكتب رقم واسم الحساب');
   if(!code&&acc(c))return toast('رقم الحساب موجود بالفعل');
   const a=code?acc(code):{code:c};const before=JSON.stringify(a);
+  if(ycLast()&&code){const g=$('ag').value,pl=x=>x==='rev'||x==='exp';if((pl(a.group)||pl(g))&&(g!==a.group||r2($('aod').value)!==r2(a.od)||r2($('aoc').value)!==r2(a.oc)))return ycDeny()}
   Object.assign(a,{name:n,group:$('ag').value,plot:$('ap').value||undefined,od:r2($('aod').value),oc:r2($('aoc').value)});const pr=$('apr').value;if(pr&&kids(c).length)return toast('الحساب ده رئيسي وعليه حسابات فرعية');if(pr){a.parent=pr;a.group=acc(pr).group;if(!a.item)a.item=a.group==='exp'?n.split(' - ')[0].trim():n}else delete a.parent;
   if(!code){S.accounts.push(a);if(a.group==='plot'&&!S.plots.find(p=>p.code===c))S.plots.push({code:c,name:n,status:'تحت التنفيذ',progress:0,notes:'',units:[]});log(`إضافة حساب ${c} - ${n}`)}
   else{const pl=a.group==='plot'&&S.plots.find(p=>p.code===c);if(pl)pl.name=n;log(`تعديل حساب ${c}: ${before} ← ${JSON.stringify(a)}`)}
@@ -2935,7 +2946,7 @@ function Settings(){
      <label style="flex:1">اسم الشركة (يظهر في التقارير والطباعة)<input id="sco" value="${esc(S.settings.company)}"></label>
      <label>إقفال الفترة حتى تاريخ<input type="date" id="slock" value="${S.settings.lockDate||''}"></label>
      <button class="b" onclick="saveCo()">حفظ</button></div>
-     <p class="hint">بعد إقفال الفترة، مفيش إضافة أو تعديل أو حذف لأي قيد بتاريخ قبل أو يساوي تاريخ الإقفال.</p></div>`;
+     <p class="hint">بعد إقفال الفترة، مفيش إضافة أو تعديل أو حذف لأي قيد بتاريخ قبل أو يساوي تاريخ الإقفال. لإقفال السنة وترحيل الربح: <button class="lnk" onclick="yearDlg()">🔒 إقفال السنة</button></p></div>`;
   }
   if(isEng()||isHR()||isLegal()||isSales()){$('main').innerHTML=h+'<div class="card"><div class="hint">الصلاحية دي بتشوف شاشة '+(isEng()?'المستخلصات':isLegal()?'العقود':isSales()?'العملاء المحتملين والمتاح للبيع':'المرتبات')+' بس.</div></div>';return}
   if(A)h+=RecoveryCard();
@@ -2953,7 +2964,7 @@ function Settings(){
    <p class="hint">ملفات الإكسيل المصدّرة غير مشفّرة، فخلي بالك مين يوصل لها. الاستيراد بيقرأ شيت "اليومية" بنفس شكل ملفكم ويضيف القيود اللي أرقامها مش موجودة بس.</p></div>`;
   $('main').innerHTML=h;
 }
-function saveCo(){if(!can('admin'))return deny();S.settings.company=$('sco').value;const o=S.settings.lockDate;S.settings.lockDate=$('slock').value;if(o!==S.settings.lockDate)log('تغيير تاريخ إقفال الفترة من '+(o||'-')+' إلى '+(S.settings.lockDate||'-'));save();toast('تم الحفظ')}
+function saveCo(){if(!can('admin'))return deny();if(ycLast()&&$('slock').value<ycLast().date){toast('سنة '+ycLast().year+' مقفولة. ألغِ إقفال السنة الأول من القوائم المالية',6000);$('slock').value=S.settings.lockDate||'';return}S.settings.company=$('sco').value;const o=S.settings.lockDate;S.settings.lockDate=$('slock').value;if(o!==S.settings.lockDate)log('تغيير تاريخ إقفال الفترة من '+(o||'-')+' إلى '+(S.settings.lockDate||'-'));save();toast('تم الحفظ')}
 async function changePw(){const o=$('op').value,n=$('np').value,n2=$('np2').value;
   if(!pwOk(n))return toast('كلمة السر الجديدة لازم تكون 8 حروف أو أرقام على الأقل');if(n!==n2)return toast('التأكيد مش مطابق');
   const i=STORE.keys.findIndex(k=>k.u===ME.u);try{await unwrapWith(STORE.keys[i],o)}catch(e){return toast('كلمة السر الحالية غلط')}
@@ -3156,7 +3167,7 @@ function dateCtx(kind,key){let e=null,cash=[],doc=null,cert=null,hand=null,title
   cash.slice().forEach(c=>cashBook().filter(m=>m.mir===c.id).forEach(m=>cash.push(m)));
   const date=e?e.date:doc?doc.date:cash[0]?cash[0].date:'';
   return{kind,key,e,cash,doc,cert,hand,title,date}}
-function canChgDate(C){if(!C)return false;if(C.e&&C.e.src==='close')return false;if(can('admin'))return true;return can('edit')&&!(C.e&&C.e.approved)&&!(C.doc&&C.doc.hist)}
+function canChgDate(C){if(!C)return false;if(C.e&&(C.e.src==='close'||C.e.src==='yclose'))return false;if(can('admin'))return true;return can('edit')&&!(C.e&&C.e.approved)&&!(C.doc&&C.doc.hist)}
 function dateBtn(kind,key){const C=dateCtx(kind,key);return canChgDate(C)?`<button class="b sec" onclick="dateDlg('${kind}',${typeof key==='string'?"'"+key+"'":key})" title="تغيير التاريخ بس، من غير ما المبالغ أو الاعتماد يتغيروا">📅 تغيير التاريخ</button>`:''}
 function dateDlg(kind,key){const C=dateCtx(kind,key);if(!C)return;if(C.e&&C.e.src==='close')return toast('قيد إقفال القطعة بيتحسب على تاريخه. لتغيير تاريخه ألغِ الإقفال واعمله تاني بالتاريخ الجديد',6000);if(!canChgDate(C))return deny();
   const parts=[C.e?'القيد '+C.e.no+(C.e.approved?' (معتمد)':''):'',C.cash.filter(c=>!c.mir).map(c=>(+c.dr>0?'سند قبض ':'سند صرف ')+(c.rcpt||'-')).join('، '),C.cash.some(c=>c.mir)?'الحركة المقابلة في الخزينة التانية':'',C.doc?(C.doc.type==='pur'?'فاتورة مشتريات ':'إذن مخزن ')+C.doc.no:'',C.cert?'المستخلص '+C.cert.seq:'',C.hand?'محضر تسليم الوحدة':''].filter(Boolean);
@@ -3356,11 +3367,90 @@ async function importCash(f){if(f)return toast("الاستيراد ده مخصو
     log(`استيراد دفتر الخزينة من ${f.name}: ${out.length} حركة (${rp.join('، ')})`);save();toast('تم استيراد '+out.length+' حركة');render();
   }catch(e){toast('خطأ في استيراد ملف الخزينة: '+(e.message||e))}}
 
+/*patch55-yclose*/
+// ===== إقفال السنة: الإيرادات والمصروفات تترحّل على الأرباح المرحلة، وقائمة الدخل تفضل بتفاصيلها =====
+// مصدر الحقيقة هو القيد نفسه (src:'yclose', year, prevLock). مفيش حالة متسجلة في مكان تاني.
+function ycE(){return S.entries.filter(e=>e.src==='yclose').sort((a,b)=>a.date<b.date?-1:1)}
+function ycLast(){const L=ycE();return L[L.length-1]||null}
+function ycOf(y){return ycE().find(e=>e.year===String(y))||null}
+function ycIn(d){const L=ycLast();return !!(L&&d&&d<=L.date)}
+function ycDeny(){toast('السنة دي اتقفلت. ألغِ إقفال السنة الأول من صفحة القوائم المالية',6000);return true}
+function noClose(f){const o=NO_CLOSE;NO_CLOSE=true;try{return f()}finally{NO_CLOSE=o}}
+function ycFirstY(){return S.entries.reduce((m,e)=>e.date&&e.date<m?e.date:m,today()).slice(0,4)}
+function ycNext(){const L=ycLast();return L?String(+L.year+1):ycFirstY()}
+function ycYears(){const o=[];for(let y=+ycFirstY();y<=+today().slice(0,4);y++)o.push(String(y));return o}
+function ycRE(){const a=acc('3501');if(a&&a.group==='eq')return a;return S.accounts.find(x=>x.group==='eq'&&/مرحل/.test(x.name))||(a?null:{code:'3501',name:'الأرباح المرحلة',group:'eq',od:0,oc:0,_new:1})}
+function ycBal(d){const B=balances('',d);return S.accounts.filter(a=>a.group==='rev'||a.group==='exp').map(a=>({a,v:bal(B[a.code])})).filter(x=>Math.abs(x.v)>0.004).sort((x,y)=>accCmp(x.a,y.a))}
+// closed years whose revenue/expense accounts are no longer zero at year end (an old-dated entry got in afterwards)
+function ycDrift(){return ycE().map(e=>({e,v:r2(ycBal(e.date).reduce((q,x)=>q+Math.abs(x.v),0)),p:S.entries.filter(x=>!x.approved&&x.date&&x.date<=e.date).length})).filter(x=>x.v>0.009||x.p)}
+function ycCheck(y){const d=y+'-12-31',bad=[],warn=[],info=[];const btn=(t,f)=>` <button class="lnk" onclick="closeM();${f}">${t}</button>`;
+  const E=S.entries.filter(e=>!e.date||e.date<=d);
+  if(ycOf(y))bad.push('السنة دي مقفولة بالفعل');
+  if(y!==ycNext())bad.push(`لازم تقفل سنة ${ycNext()} الأول`);
+  if(d>today())bad.push(`السنة لسه ما خلصتش. الإقفال بيبقى متاح من ${d}`);
+  const ub=E.filter(e=>{const[a,b]=sumE(e);return Math.abs(a-b)>0.009||e.lines.some(l=>!acc(l.acc))});if(ub.length)bad.push(`${ub.length} قيد غير متوازن أو فيه حساب مش موجود: ${ub.slice(0,10).map(e=>e.no).join('، ')}`+btn('فتح التنبيهات',"go('alerts')"));
+  const nd=E.filter(e=>!e.date);if(nd.length)bad.push(`${nd.length} قيد من غير تاريخ: ${nd.slice(0,10).map(e=>e.no).join('، ')}`);
+  const pn=E.filter(e=>!e.approved);if(pn.length)bad.push(`${pn.length} قيد بتاريخ السنة لسه مستني الاعتماد (بإجمالي ${fmt(pn.reduce((q,e)=>q+sumE(e)[0],0))})`+btn('فتح الاعتماد',"go('apv')"));
+  const RE=ycRE();if(!RE)bad.push('الحساب 3501 موجود بس مش من حقوق الملكية. راجع دليل الحسابات');
+  const B=balances('',d);
+  const m=y+'-12';if(payCfg().start<=m&&(S.emps||[]).some(e=>e.active!==false)&&!(payMonths()[m]||{}).ent)warn.push(`مرتبات ${m} لسه ما اتعملهاش قيد استحقاق من صفحة المرتبات`);
+  const fa=S.accounts.filter(a=>a.group==='fa'&&!/أراض|اراض/.test(a.name)).reduce((q,a)=>q+bal(B[a.code]),0);const dep=new Set(S.accounts.filter(a=>a.group==='dep').map(a=>a.code));
+  if(fa>0.009&&!E.some(e=>(e.date||'').slice(0,7)===m&&e.lines.some(l=>dep.has(l.acc))))warn.push('مفيش قيد إهلاك في شهر ديسمبر');
+  const dc=(S.certs||[]).filter(c=>c.draft&&c.date<=d);if(dc.length)warn.push(`${dc.length} مستخلص مبدئي بتاريخ السنة لسه ما اتأكدش، ومش محسوب في الأرباح ولا في تكلفة القطع`+btn('فتح المستخلصات',"go('certs')"));
+  const pl=S.plots.filter(p=>!p.closed&&/مكتملة|مباعة/.test(p.status||''));if(pl.length)warn.push(`قطع مكتملة أو مباعة من غير «إقفال القطعة»، فربحها مش داخل في أرباح السنة: ${pl.map(p=>esc(p.name)).join('، ')}`+btn('فتح القطع',"go('plots')"));
+  S.accounts.filter(a=>a.group==='cash'&&/خزين|صندوق|بنك|بنوك/.test(a.name)).forEach(a=>{const v=bal(B[a.code]);if(v<-0.009)warn.push(`رصيد ${esc(a.name)} بالسالب آخر السنة: ${fmt(v)}`);else if(v)info.push(`${esc(a.name)}: ${fmt(v)}`)});
+  const iv=r2(S.accounts.filter(a=>a.group==='inv').reduce((q,a)=>q+bal(B[a.code]),0));if(iv)info.push(`المخزن: ${fmt(iv)}`);
+  const L=ycBal(d),np=r2(-L.reduce((q,x)=>q+x.v,0));const rev=r2(-L.filter(x=>x.a.group==='rev').reduce((q,x)=>q+x.v,0));if(!L.length)bad.push('مفيش إيرادات ولا مصروفات متسجلة في السنة دي');
+  return{y,d,bad,warn,info,L,np,rev,exp:r2(rev-np),RE,re0:RE&&B[RE.code]?r2(-bal(B[RE.code])):0}}
+function yearDlg(y){if(!can('admin'))return deny();y=String(y||ycNext());const c=ycCheck(y),last=ycLast();const row=(k,t)=>`<div class="alert ${k}" style="margin:6px 0">${t}</div>`;const N=v=>v<0?'('+fmt(-v)+')':fmt(v);
+  $('modal').innerHTML=`<div class="modal" onclick="if(event.target===this)closeM()"><div class="box" style="max-width:760px"><h2>🔒 إقفال سنة ${y}</h2>
+   <div class="hint">الإيرادات والمصروفات بتتصفّر بقيد واحد بتاريخ ${c.d}، والربح بيترحّل على «${esc(c.RE?c.RE.name:'الأرباح المرحلة')}» من غير توزيع على الشركاء. قائمة دخل ${y} بتفضل ظاهرة بكل تفاصيلها من زرار السنة في القوائم المالية.</div>
+   ${c.bad.length?`<h3 style="margin:12px 0 4px">لازم يتصلح قبل الإقفال</h3>${c.bad.map(t=>row('bad',t)).join('')}`:row('ok','مفيش حاجة تمنع الإقفال ✓')}
+   ${c.warn.length?`<h3 style="margin:12px 0 4px">راجع دول (مش بيمنعوا الإقفال)</h3>${c.warn.map(t=>row('warn',t)).join('')}`:''}
+   ${c.info.length?`<h3 style="margin:12px 0 4px">طابق الأرصدة دي بالجرد وكشوف البنك في ${c.d}</h3><div class="hint">${c.info.join(' · ')}</div>`:''}
+   <table style="margin-top:12px"><tr><td>إجمالي الإيرادات</td><td class="n">${N(c.rev)}</td></tr><tr><td>إجمالي التكاليف والمصروفات</td><td class="n">${N(c.exp)}</td></tr><tr class="tot"><td>${c.np>=0?'صافي الربح اللي هيترحّل':'صافي الخسارة اللي هتترحّل'}</td><td class="n">${N(c.np)}</td></tr><tr><td>رصيد الأرباح المرحلة قبل الإقفال</td><td class="n">${N(c.re0)}</td></tr><tr><td>رصيد الأرباح المرحلة بعد الإقفال</td><td class="n">${N(r2(c.re0+c.np))}</td></tr></table>
+   ${c.bad.length?'':`<div class="row" style="margin-top:12px;align-items:center"><button class="b sec" onclick="backup()">💾 نسخة احتياطية الأول</button><span class="hint">آخر نسخة: ${esc(S.settings.lastBackup||'مفيش')}</span></div>
+   <label style="display:flex;flex-direction:row;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="ycOk"> راجعت قائمة الدخل والميزان (ومعاهم قيد الضريبة لو فيه)، وخدت نسخة احتياطية</label>`}
+   <div class="row" style="margin-top:12px">${c.bad.length?'':`<button class="b" onclick="ycDo('${y}')">🔒 إقفال سنة ${y}</button>`}<button class="b sec" onclick="closeM();go('fin',{tab:'is',from:'${y}-01-01',to:'${c.d}',det:1})">مراجعة قائمة دخل ${y}</button>${last?`<button class="b red" onclick="ycUndo('${last.year}')">إلغاء إقفال سنة ${last.year}</button>`:''}<button class="b sec" onclick="closeM()">إغلاق</button></div></div></div>`}
+function ycDo(y){if(!can('admin'))return deny();const c=ycCheck(y);if(c.bad.length)return yearDlg(y);if(!$('ycOk').checked)return toast('علّم إنك راجعت القوائم وخدت نسخة احتياطية الأول',4000);
+  if(!confirm(`إقفال سنة ${y}؟\n${c.np>=0?'صافي الربح':'صافي الخسارة'} ${fmt(Math.abs(c.np))} هيترحّل على الأرباح المرحلة، ومحدش هيقدر يضيف أو يعدّل بتاريخ ${c.d} أو قبله.`))return;
+  const RE=c.RE;if(RE._new){delete RE._new;S.accounts.push(RE);log('إضافة حساب '+RE.code+' - '+RE.name)}
+  const nt='إقفال سنة '+y;const lines=c.L.map(x=>({acc:x.a.code,dr:x.v<0?r2(-x.v):0,cr:x.v>0?r2(x.v):0,note:nt}));if(c.np)lines.push({acc:RE.code,dr:c.np<0?r2(-c.np):0,cr:c.np>0?c.np:0,note:(c.np>0?'صافي ربح سنة ':'صافي خسارة سنة ')+y});
+  const no=Math.max(0,...S.entries.map(e=>e.no))+1,t=now();const o=S.settings.lockDate||'';
+  S.entries.push({no,date:c.d,desc:`${nt} وترحيل ${c.np>=0?'صافي الربح':'صافي الخسارة'} إلى الأرباح المرحلة`,lines,approved:true,by:ME.u,at:t,apBy:ME.u,apAt:t,src:'yclose',year:y,np:c.np,prevLock:o});
+  if(o<c.d)S.settings.lockDate=c.d;
+  log(`إقفال سنة ${y} بالقيد ${no}: ترحيل ${fmt(c.np)} إلى ${RE.code} - ${RE.name}، وإقفال الفترة حتى ${S.settings.lockDate}`);
+  save();closeM();go('fin',{tab:'is',from:y+'-01-01',to:c.d,det:1});toast(`اتقفلت سنة ${y} بالقيد ${no}`,5000)}
+function ycUndo(y){if(!can('admin')||!can('delete'))return deny();const e=ycLast();if(!e||e.year!==String(y))return toast('بيتلغي إقفال آخر سنة بس');
+  if(!confirm(`إلغاء إقفال سنة ${y}؟\nالقيد ${e.no} هيتشال، والسنة هتتفتح للتعديل تاني لحد ما تقفلها من جديد.`))return;
+  const mx=Math.max(0,...S.entries.map(x=>x.no));S.entries=S.entries.filter(x=>x!==e);if(e.no<mx)S.settings.voidNos=[...new Set([...(S.settings.voidNos||[]),e.no])];
+  if(S.settings.lockDate===e.date)S.settings.lockDate=e.prevLock||'';
+  log(`إلغاء إقفال سنة ${y} وشيل القيد ${e.no} (${fmt(e.np)})، وإقفال الفترة رجع ${S.settings.lockDate||'مفتوح'}`);save();closeM();toast('اتلغى إقفال سنة '+y);render()}
+// year buttons + state line on the financial statements page
+function ycBar(f){const cur=today().slice(0,4),t=x=>x===cur?today():x+'-12-31';return `<div class="row" style="margin-bottom:10px;align-items:center"><span class="hint">السنة:</span>${ycYears().map(y=>`<button class="b ${f.to.slice(0,4)===y&&(f.tab!=='is'||f.from===y+'-01-01')?'':'sec'}" onclick="go('fin',{...P,from:'${y}-01-01',to:'${t(y)}'})">${y}${ycOf(y)?' 🔒':''}</button>`).join('')}${can('admin')?'<button class="b sec" style="margin-right:auto" onclick="yearDlg()">🔒 إقفال السنة</button>':''}</div>`+
+  ycDrift().map(x=>`<div class="alert bad">سنة ${x.e.year} مقفولة، بس ${x.p?`فيه ${x.p} قيد بتاريخها مستني الاعتماد`:`دخل عليها قيد بعد الإقفال بفرق ${fmt(x.v)}`}. ألغِ الإقفال واقفلها تاني عشان الأرباح المرحلة تتظبط.</div>`).join('')}
+// ---------- تفصيل قائمة الدخل ----------
+// items and movements behind one main account of the income statement. amounts are shown as on the statement (credit +, debit -), and always add up to its line there.
+function isDet(a,from,to,open){const M={};const add=(n,r)=>{const m=M[n]||(M[n]={n,v:0,rows:[]});m.v=r2(m.v+r.v);m.rows.push(r)};const K=kids(a.code),A=[a,...K];
+  if(open){const X=S.expOpen&&S.expOpen.rows?S.expOpen.rows.filter(o=>o.acc===a.code):[];let rest=r2(A.reduce((q,x)=>q+(+x.oc||0)-(+x.od||0),0));
+    X.forEach(o=>{rest=r2(rest+o.amt);add(o.asset?'مشتريات أصول - '+o.raw:o.item,{d:o.d,ref:'إذن '+(o.v||'-'),t:o.desc||o.raw||'',v:-o.amt})});
+    if(Math.abs(rest)>0.009)add('رصيد أول المدة (غير مفصّل)',{d:'',ref:'',t:'رصيد أول المدة',v:rest})}
+  const by={};A.forEach(x=>by[x.code]=x);
+  noClose(()=>liveE()).forEach(e=>{if((from&&e.date<from)||(to&&e.date>to))return;e.lines.forEach(l=>{const x=by[l.acc];if(!x)return;const v=r2((+l.cr||0)-(+l.dr||0));if(v)add(a.group==='exp'?expItemOf(l.acc,l,e):x.name,{d:e.date,no:e.no,t:l.note||e.desc||'',v})})});
+  const w=n=>/^رصيد أول/.test(n)?2:/غير مصنف|متنوع/.test(n)?1:0;
+  return Object.values(M).map(m=>{m.rows.sort((p,q)=>p.d<q.d?-1:p.d>q.d?1:(p.no||0)-(q.no||0));return m}).sort((p,q)=>w(p.n)-w(q.n)||Math.abs(q.v)-Math.abs(p.v))}
+function isRows(L,sg,f,D){const N=v=>v<0?'('+fmt(-v)+')':fmt(v);return L.map(x=>{const v=r2(sg*x.v);
+  let h=`<tr><td class="ind"><button class="lnk" style="color:inherit;text-align:right" title="كشف الحساب" onclick="go('ledger',{acc:'${x.a.code}',from:'${f.from}',to:'${f.to}',nc:1})">${f.det?`<b>${esc(x.a.name)}</b>`:esc(x.a.name)}</button></td><td class="n ${v<0?'neg':''}">${f.det?`<b>${N(v)}</b>`:N(v)}</td></tr>`;
+  if(f.det){const I=isDet(x.a,f.from,f.to,D.withOpen),one=I.length===1&&I[0].n===x.a.name;I.forEach(i=>{if(!one)h+=`<tr class="isd"><td style="padding-right:52px">${esc(i.n)}</td><td class="n ${i.v<0?'neg':''}">${N(i.v)}</td></tr>`;
+    if(+f.det===2)i.rows.forEach(r=>h+=`<tr class="isr"><td style="padding-right:76px">${r.d||''} ${r.no?`<button class="lnk" onclick="editEntry(${r.no})">قيد ${r.no}</button>`:esc(r.ref)} ${esc(r.t)}</td><td class="n">${N(r.v)}</td></tr>`)})}
+  return h}).join('')}
+function isSheets(D,from,to){const a=[['الحساب','البند','المبلغ']],b=[['الحساب','البند','التاريخ','القيد / الإذن','البيان','المبلغ']];[...D.rev,...D.contra,...D.cost,...D.opx].forEach(x=>{isDet(x.a,from,to,D.withOpen).forEach(i=>{a.push([x.a.name,i.n,i.v]);i.rows.forEach(r=>b.push([x.a.name,i.n,r.d,r.no||r.ref,r.t,r.v]))})});return[['تفصيل البنود',a],['تفصيل القيود',b]]}
+
 // ---------- financial statements ----------
-function finData(from,to){const B=balances(from,to);const bal=c=>{const b=B[c]||{od:0,oc:0,dr:0,cr:0};return r2(b.od-b.oc+b.dr-b.cr)};const mv=c=>{const b=B[c]||{dr:0,cr:0};return r2(b.dr-b.cr)};
+function finData(from,to){const B=balances(from,to);const bal=c=>{const b=B[c]||{od:0,oc:0,dr:0,cr:0};return r2(b.od-b.oc+b.dr-b.cr)};const BN=noClose(()=>balances(from,to));const mv=c=>{const b=BN[c]||{dr:0,cr:0};return r2(b.dr-b.cr)};
   const A=S.accounts.slice().sort((a,b)=>accCmp(a,b));const G=g=>A.filter(a=>a.group===g);
   // income statement uses movements inside the period (opening balances of P&L accounts count only when no start date)
-  const first=S.entries.reduce((m,e)=>e.date<m?e.date:m,'9999');const withOpen=!from||from<=first;const pl=c=>{if(!from)return bal(c);const a=acc(c);return r2(mv(c)+(withOpen&&a?(+a.od||0)-(+a.oc||0):0))};
+  const first=S.entries.reduce((m,e)=>e.date<m?e.date:m,'9999');const withOpen=!from||from<=first;const pl=c=>{const a=acc(c);return r2(mv(c)+(withOpen&&a?(+a.od||0)-(+a.oc||0):0))};
   const rev=G('rev').map(a=>({a,v:-pl(a.code)})).filter(x=>x.v);
   const roll=c=>r2(pl(c)+kids(c).reduce((q,k)=>q+pl(k.code),0));const exps=G('exp').filter(a=>!a.parent);const contra=exps.filter(a=>/خصم مسموح|مردودات/.test(a.name)).map(a=>({a,v:pl(a.code)})).filter(x=>x.v);
   const cost=exps.filter(a=>/تكلف/.test(a.name)).map(a=>({a,v:pl(a.code)})).filter(x=>x.v);
@@ -3376,7 +3466,7 @@ function finData(from,to){const B=balances(from,to);const bal=c=>{const b=B[c]||
   const npAll=r2(-[...G('rev'),...G('exp')].reduce((q,a)=>q+bal(a.code),0));
   const nonCur=r2(sum(fa)+sum(dep)),cur=r2(sum(plots)+sum(inv)+custDr+sum(otherDr)+sum(cash)),assets=r2(nonCur+cur);
   const liabTot=r2(sum(liabCr)+custCr+sum(defrev));const eqTot=r2(sum(eq)-sum(drawings)+npAll);
-  return{rev,contra,cost,opx,netRev,gross,np,fa,dep,plots,inv,cash,custDr,custCr,otherDr,liabCr,defrev,eq,drawings,npAll,nonCur,cur,assets,liabTot,eqTot,sum}}
+  return{withOpen,rev,contra,cost,opx,netRev,gross,np,fa,dep,plots,inv,cash,custDr,custCr,otherDr,liabCr,defrev,eq,drawings,npAll,nonCur,cur,assets,liabTot,eqTot,sum}}
 
 // ---------- expense analysis ----------
 const EXP_ITEMS={
@@ -3396,7 +3486,7 @@ function expItemOf(code,l,e){const a0=acc(code);if(a0&&a0.parent)return a0.item|
 function expAnalysis(year){const A=S.accounts.filter(a=>a.group==='exp'&&!a.parent&&!/تكلف|خصم مسموح|مردودات/.test(a.name)).sort((a,b)=>accCmp(a,b));
   const res=A.map(a=>({a,open:r2((+a.od||0)-(+a.oc||0)),items:{},itemsOpen:{},months:Array(12).fill(0),fixAdj:0}));const by={};res.forEach(r=>{by[r.a.code]=r;kids(r.a.code).forEach(k=>by[k.code]=r)});
   const add=(r,it,mo,v)=>{const row=r.items[it]||(r.items[it]=Array(12).fill(0));row[mo]=r2(row[mo]+v);r.months[mo]=r2(r.months[mo]+v)};
-  liveE().forEach(e=>{e.lines.forEach(l=>{const r=by[l.acc];if(!r)return;const v=r2((+l.dr||0)-(+l.cr||0));if(!v)return;
+  noClose(()=>liveE()).forEach(e=>{e.lines.forEach(l=>{const r=by[l.acc];if(!r)return;const v=r2((+l.dr||0)-(+l.cr||0));if(!v)return;
     if(e.fix==='fa-open'){r.open=r2(r.open+v);r.fixAdj=r2(r.fixAdj+v);return}
     if(e.date.slice(0,4)!==year)return;add(r,expItemOf(l.acc,l,e),+e.date.slice(5,7)-1,v)})});
   const X=S.expOpen;const hasFix=S.entries.some(e=>e.fix==='fa-open');if(X&&X.rows){X.rows.forEach(o=>{if(o.asset&&hasFix)return;const r=by[o.acc];if(!r||!o.d)return;const y=o.d.slice(0,4);const it=o.asset?'مشتريات أصول - '+o.raw:o.item;
@@ -3404,6 +3494,7 @@ function expAnalysis(year){const A=S.accounts.filter(a=>a.group==='exp'&&!a.pare
       if(y===year){r.open=r2(r.open-o.amt);add(r,it,+o.d.slice(5,7)-1,o.amt)}
       else r.itemsOpen[it]=r2((r.itemsOpen[it]||0)+o.amt)});
     res.forEach(r=>{if(X.rows.some(o=>o.acc===r.a.code))r.rest=r2(r.open-Object.values(r.itemsOpen).reduce((q,v)=>q+v,0))})}
+  if(year>ycFirstY())res.forEach(r=>{r.open=0;r.fixAdj=0;r.itemsOpen={};delete r.rest});
   res.forEach(r=>{r.total=r2(r.open+r.months.reduce((q,v)=>q+v,0))});return res.filter(r=>r.total||Object.keys(r.items).length)}
 function expOpenRows(r){const o=[];if(r.rest!==undefined){Object.entries(r.itemsOpen).forEach(([n,v])=>o.push([n,v]));if(Math.abs(r.rest)>=1)o.push(['رصيد أول المدة غير مفصّل في الشيت',r.rest])}
   else{const b=r2(r.open-r.fixAdj);if(b)o.push(['رصيد أول المدة (غير مفصّل)',b]);if(r.fixAdj)o.push(['تصحيح: أصول ثابتة كانت متسجلة مصروف',r.fixAdj])}return o}
@@ -3471,20 +3562,20 @@ function exportExp(year){const res=expAnalysis(year);const r=[['الحساب','�
 function FinStatements(){const y=today().slice(0,4);const f=Object.assign({tab:'is',from:y+'-01-01',to:today()},P);const D=finData(f.tab==='is'?f.from:'',f.to);
   const L=(t,v,cls='')=>`<tr class="${cls}"><td class="${cls?'':'ind'}">${t}</td><td class="n ${v<0?'neg':''}">${v<0?'('+fmt(-v)+')':fmt(v)}</td></tr>`;
   const rows=(list)=>list.map(x=>L(esc(x.a.name),x.v)).join('');const H=t=>`<tr class="h"><td colspan="2">${t}</td></tr>`;
-  let h=`<div class="card noprint"><div class="row">
+  let h=`<div class="card noprint">${ycBar(f)}<div class="row">
    <button class="b ${f.tab==='is'?'':'sec'}" onclick="go('fin',{...P,tab:'is'})">قائمة الدخل</button><button class="b ${f.tab==='bs'?'':'sec'}" onclick="go('fin',{...P,tab:'bs'})">قائمة المركز المالي</button><button class="b ${f.tab==='ex'?'':'sec'}" onclick="go('fin',{...P,tab:'ex'})">تحليل المصروفات (شارت)</button>
-   ${f.tab==='is'?`<label>من<input type="date" id="ff" value="${f.from}"></label>`:''}<label>${f.tab==='is'?'إلى':'في تاريخ'}<input type="date" id="ft" value="${f.to}"></label>
-   <button class="b" onclick="go('fin',{tab:'${f.tab}',from:$('ff')?$('ff').value:'${f.from}',to:$('ft').value})">عرض</button><button class="b sec" onclick="window.print()">🖨 طباعة</button><button class="b sec" onclick="${f.tab==='ex'?`exportExp('${(f.to||today()).slice(0,4)}')`:`exportFin('${f.tab}','${f.from}','${f.to}')`}">تصدير إكسيل</button></div>
-   <div class="hint" style="margin-top:6px">القوائم بتتحسب أوتوماتيك من القيود (المعتمدة وغير المعتمدة). أرصدة أول المدة لحسابات الإيرادات والمصروفات بتدخل في قائمة الدخل لو الفترة بتبدأ قبل أول قيد. مفيش قيد إقفال، فصافي الربح بيظهر في حقوق الملكية كـ"صافي ربح الفترة".</div></div>`;
+   ${f.tab==='is'?`<label>التفصيل<select id="fdet" onchange="go('fin',{...P,det:+this.value})">${['إجمالي الحسابات','تفصيلي بالبنود','تفصيلي بكل القيود'].map((t,i)=>`<option value="${i}" ${+(f.det||0)===i?'selected':''}>${t}</option>`).join('')}</select></label><label>من<input type="date" id="ff" value="${f.from}"></label>`:''}<label>${f.tab==='is'?'إلى':'في تاريخ'}<input type="date" id="ft" value="${f.to}"></label>
+   <button class="b" onclick="go('fin',{...P,tab:'${f.tab}',from:$('ff')?$('ff').value:'${f.from}',to:$('ft').value})">عرض</button><button class="b sec" onclick="window.print()">🖨 طباعة</button><button class="b sec" onclick="${f.tab==='ex'?`exportExp('${(f.to||today()).slice(0,4)}')`:`exportFin('${f.tab}','${f.from}','${f.to}')`}">تصدير إكسيل</button></div>
+   <div class="hint" style="margin-top:6px">القوائم بتتحسب أوتوماتيك من القيود (المعتمدة وغير المعتمدة). أرصدة أول المدة لحسابات الإيرادات والمصروفات بتدخل في قائمة الدخل لو الفترة بتبدأ قبل أول قيد. بعد «إقفال السنة» الربح بيظهر في المركز المالي ضمن الأرباح المرحلة، وقائمة دخل السنة بتفضل زي ما هي. اضغط على اسم أي حساب عشان تفتح كشفه.</div></div>`;
   if(f.tab==='ex'){h+=ExpAnalysisView((f.to||today()).slice(0,4))}
   else if(f.tab==='is'){const sp=S.settings.partners||NC_PARTNERS;
     h+=`<div class="card fs">${ph('قائمة الدخل')}<h3 class="noprint">قائمة الدخل</h3><div class="per">عن الفترة من ${f.from||'البداية'} إلى ${f.to}</div><table>
-     ${H('الإيرادات')}${rows(D.rev)}${D.contra.length?rows(D.contra.map(x=>({a:x.a,v:-x.v}))):''}${L('صافي الإيرادات',D.netRev,'sub')}
-     ${D.cost.length?H('تكلفة المبيعات')+rows(D.cost.map(x=>({a:x.a,v:-x.v})))+L('مجمل الربح',D.gross,'sub'):''}
-     ${H('المصروفات')}${rows(D.opx.map(x=>({a:x.a,v:-x.v})))}${L('إجمالي المصروفات',-D.sum(D.opx),'sub')}
+     ${H('الإيرادات')}${isRows(D.rev,1,f,D)}${isRows(D.contra,-1,f,D)}${L('صافي الإيرادات',D.netRev,'sub')}
+     ${D.cost.length?H('تكلفة المبيعات')+isRows(D.cost,-1,f,D)+L('مجمل الربح',D.gross,'sub'):''}
+     ${H('المصروفات')}${isRows(D.opx,-1,f,D)}${L('إجمالي المصروفات',-D.sum(D.opx),'sub')}
      ${L(D.np>=0?'صافي الربح':'صافي الخسارة',D.np,'tot')}
      ${H('توزيع صافي الربح على الشركاء')}${sp.map(([n,r])=>L(esc(n)+' ('+(r===2/3?'2/3':r===1/3?'1/3':Math.round(r*100)+'%')+')',r2(D.np*r))).join('')}
-    </table></div>`}
+    </table>${(e=>e&&f.from===e.year+'-01-01'&&f.to===e.date?`<div class="per" style="margin-top:8px">السنة مقفولة بالقيد ${e.no}، والربح مترحّل على «${esc(ycRE()?ycRE().name:'الأرباح المرحلة')}». نصيب كل شريك هنا للعرض بس ومش متسجل على حسابه.</div>`:'')(ycOf(f.to.slice(0,4)))}</div>`}
   else{const ok=Math.abs(D.assets-D.liabTot-D.eqTot)<0.01;
     h+=`<div class="card fs">${ph('قائمة المركز المالي')}<h3 class="noprint">قائمة المركز المالي</h3><div class="per">في ${f.to}</div><table>
      ${H('الأصول غير المتداولة')}${rows(D.fa)}${rows(D.dep)}${L('صافي الأصول الثابتة',D.nonCur,'sub')}
@@ -3500,7 +3591,7 @@ function exportFin(tab,from,to){const D=finData(tab==='is'?from:'',to);const r=[
   if(tab==='is'){add('قائمة الدخل من '+from+' إلى '+to,'');add('الإيرادات','');ls(D.rev);ls(D.contra,-1);add('صافي الإيرادات',D.netRev);if(D.cost.length){add('تكلفة المبيعات','');ls(D.cost,-1);add('مجمل الربح',D.gross)}add('المصروفات','');ls(D.opx,-1);add('صافي الربح',D.np)}
   else{add('قائمة المركز المالي في '+to,'');add('الأصول غير المتداولة','');ls(D.fa);ls(D.dep);add('صافي الأصول الثابتة',D.nonCur);add('الأصول المتداولة','');ls(D.plots);ls(D.inv);if(D.custDr)add('العملاء',D.custDr);ls(D.otherDr);ls(D.cash);add('إجمالي الأصول',D.assets);
     add('الالتزامات','');ls(D.liabCr);if(D.custCr)add('عملاء أرصدة دائنة',D.custCr);ls(D.defrev);add('إجمالي الالتزامات',D.liabTot);add('حقوق الملكية','');ls(D.eq);ls(D.drawings,-1);add('صافي ربح الفترة',D.npAll);add('إجمالي حقوق الملكية',D.eqTot);add('إجمالي الالتزامات وحقوق الملكية',r2(D.liabTot+D.eqTot))}
-  toast('تنبيه: ملف الإكسيل غير مشفّر');wbOut([[tab==='is'?'قائمة الدخل':'المركز المالي',r]],(tab==='is'?'قائمة-الدخل-':'المركز-المالي-')+to+'.xlsx')}
+  toast('تنبيه: ملف الإكسيل غير مشفّر');wbOut([[tab==='is'?'قائمة الدخل':'المركز المالي',r],...(tab==='is'?isSheets(D,from,to):[])],(tab==='is'?'قائمة-الدخل-':'المركز-المالي-')+to+'.xlsx')}
 
 // ===== الأدوار ونوع الشغل (stages-2026-12-20) =====
 const STG_FL0=['قواعد وأساسات','الدور الأرضي','الدور الأول','الدور الثاني','الدور الثالث','الدور الرابع','الروف','السور والموقع','عام (كل الأدوار)'];
@@ -3598,8 +3689,8 @@ function tbRows(from,to){const B=balances(from,to);const r=[['رقم الحسا�
   S.accounts.slice().sort((a,b)=>accCmp(a,b)).forEach(a=>{const b=B[a.code];const o=r2(b.od-b.oc),c=bal(b);r.push([+a.code,a.name,GROUPS[a.group],o>0?o:0,o<0?-o:0,r2(b.dr),r2(b.cr),c>0?c:0,c<0?-c:0])});return r}
 function plotRows(){const B=balances();const r=[['رقم الحساب','القطعة','الحالة','الإنجاز %','التكلفة','قيمة المبيعات','المحصّل','المتبقي على العملاء','الإيراد المقدم','المحصّل - التكلفة','وحدات مباعة','وحدات متاحة']];
   S.plots.forEach(p=>{const m=plotMetrics(p,B);r.push([+p.code,p.name,p.status,p.progress||0,m.costNet,m.sales,m.coll,m.rem,m.defrev,r2(m.coll-m.costNet),m.uSold,m.uAv])});return r}
-function exportTB(f,t){wbOut([['ميزان المراجعة',tbRows(f,t)]],'ميزان-المراجعة-'+today()+'.xlsx')}
-function exportLedger(c,f,t){const rows=[['التاريخ','رقم القيد','البيان','الحساب المقابل','مدين','دائن','الرصيد']];ledgerRows(c,f,t).forEach(x=>rows.push([x.date||'',x.no||'',x.desc,x.other||'',x.dr||null,x.cr||null,x.bal]));wbOut([['كشف حساب',rows]],'كشف-حساب-'+c+'.xlsx')}
+function exportTB(f,t,nc){wbOut([['ميزان المراجعة',nc?noClose(()=>tbRows(f,t)):tbRows(f,t)]],'ميزان-المراجعة-'+today()+'.xlsx')}
+function exportLedger(c,f,t,nc){if(nc)return noClose(()=>exportLedger(c,f,t));const rows=[['التاريخ','رقم القيد','البيان','الحساب المقابل','مدين','دائن','الرصيد']];ledgerRows(c,f,t).forEach(x=>rows.push([x.date||'',x.no||'',x.desc,x.other||'',x.dr||null,x.cr||null,x.bal]));wbOut([['كشف حساب',rows]],'كشف-حساب-'+c+'.xlsx')}
 function exportAll(){if(isEng()||isHR()||isLegal()||isSales())return deny();if(!confirm('ملف الإكسيل هيكون غير مشفّر. تكمل؟'))return;wbOut([['اليومية',journalRows()],['ميزان المراجعة',tbRows()],['القطع',plotRows()],['دليل الحسابات',[['رقم','الاسم','المجموعة','القطعة','افتتاحي مدين','افتتاحي دائن']].concat(S.accounts.map(a=>[+a.code,a.name,GROUPS[a.group],a.plot||'',a.od||0,a.oc||0]))]],'الحسابات-'+today()+'.xlsx')}
 function importXlsx(f){if(f)return toast('الاستيراد ده مخصوص لملفات الشركة الأولى',6000);if(!can('admin'))return deny();if(!f)return;const r=new FileReader();r.onload=()=>{try{
   const wb=XLSX.read(r.result,{type:'array',cellDates:true});const ws=wb.Sheets['اليومية']||wb.Sheets[wb.SheetNames[0]];
